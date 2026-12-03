@@ -108,6 +108,7 @@ internal object EditorSample {
 /** Background link, live notification and alert thresholds in one place. */
 @Composable internal fun BackgroundScreen(prefs: PrefsUi,actions: Actions,onBack: ()->Unit) {
     val bg=prefs.background; val al=prefs.alerts
+    var showLiveOptions by rememberSaveable { mutableStateOf(false) }
     IonPage(stringResource(R.string.bg_title),stringResource(R.string.bg_hint),onBack) {
         item(key="bg-title",contentType="section") {SectionHeader(stringResource(R.string.bg_section))}
         item(key="bg",contentType="group") {
@@ -125,6 +126,21 @@ internal object EditorSample {
                     actions.setBackground(bg.copy(keepScreenOn=it))}
                 SwitchRow(Icons.Rounded.LocationOn,stringResource(R.string.bg_gps),bg.gpsTrack,stringResource(R.string.bg_gps_hint),true) {
                     actions.setBackground(bg.copy(gpsTrack=it))}
+            }
+        }
+        if (bg.liveNotification) {
+            item(key="live-options-toggle",contentType="group") {
+                ActionRow(stringResource(R.string.live_settings_title),stringResource(R.string.live_settings_hint),
+                    if (showLiveOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) {
+                    showLiveOptions = !showLiveOptions
+                }
+            }
+            if (showLiveOptions) item(key="live-options",contentType="group") {
+                GroupColumn {
+                    LiveCardOptions(bg.liveCard, { actions.setBackground(bg.copy(liveCard = it)) }) { icon, title, checked, change ->
+                        SwitchRow(icon, title, checked, enabled = true, change = change)
+                    }
+                }
             }
         }
         item(key="alerts-title",contentType="section") {SectionHeader(stringResource(R.string.alerts_section))}

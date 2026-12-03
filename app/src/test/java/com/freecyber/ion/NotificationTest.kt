@@ -47,12 +47,23 @@ class NotificationTest {
         assertEquals("Зарядка · 87%", title)
     }
 
+    @Test fun offlineCardDoesNotPretendToConnect() {
+        val ui = Samples.live()
+        val offline = ui.wheel.copy(phase = Phase.OFFLINE, message = "Колесо отключено")
+        val n = IonNotifications.live(context, offline, ui.trip, reconnecting = false, attempt = 0)
+        assertEquals("Колесо отключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertTrue(n.actions.isNullOrEmpty())
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
+    }
+
     @Test fun reconnectingCardHasNoLiveExtras() {
         val ui = Samples.live()
         val n = IonNotifications.live(context, ui.wheel.copy(phase = Phase.CONNECTING), ui.trip, reconnecting = true, attempt = 2)
         assertNull(NotificationCompat.getShortCriticalText(n))
         assertEquals(1, n.actions.size)
-        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("3"))
+        assertEquals("Попытка 2", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("Отменить подключение", n.actions.single().title.toString())
     }
 
     @Config(application = IonApplication::class)
@@ -123,9 +134,47 @@ class NotificationTest {
         assertEquals("en", context.getString(R.string.format_locale))
     }
 
-    @Test fun chipPrefersSpeedWhileRidingAndChargeAtRest() {
-        assertEquals("31 км/ч", IonNotifications.statusChip(context, 30.6, 80))
-        assertEquals("80%", IonNotifications.statusChip(context, 0.4, 80))
-        assertEquals("55%", IonNotifications.statusChip(context, Double.NaN, 55))
+    @Test fun liveCardCanHideAllMetricsAndActions() {
+        val ui = Samples.live()
+        val n = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, LiveCardConfig(emptySet(), LiveChip.OFF))
+        assertEquals("Колесо подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertEquals(0, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertTrue(n.actions.isNullOrEmpty())
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
+    }
+
+    @Test fun metricsAndChipModesAreIndependent() {
+        val ui = Samples.live()
+        val wheel = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(speed = 0.4, battery = 55.0))
+        val config = LiveCardConfig(setOf(LiveCardItem.TRIP_DISTANCE), LiveChip.BATTERY)
+        fun card(mode: LiveChip) = IonNotifications.live(context, wheel, ui.trip, false, 0, config.copy(chip = mode))
+        val n = card(LiveChip.BATTERY)
+        assertEquals("Колесо подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("поездка "+ui.trip.distanceKm.fmt(1)+" км", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("55%", NotificationCompat.getShortCriticalText(n))
+        assertEquals("55%", NotificationCompat.getShortCriticalText(card(LiveChip.AUTO)))
+        assertEquals("0 км/ч", NotificationCompat.getShortCriticalText(card(LiveChip.SPEED)))
+    }
+
+    @Test fun emptyItemsAndSelectedChipSurviveReload() {
+        val prefs = AppPrefs(context)
+        val config = LiveCardConfig(emptySet(), LiveChip.SPEED)
+        assertEquals(LiveCardConfig(), prefs.background.value.liveCard)
+        prefs.setBackground(prefs.background.value.copy(liveCard = config))
+        assertEquals(config, AppPrefs(context).background.value.liveCard)
+    }
+
+    @Test fun waitingForRetryDoesNotShowStaleAttemptOrTelemetry() {
+        val ui = Samples.live()
+        val error = ui.wheel.copy(phase = Phase.ERROR, message = "Соединение прервано")
+        val waiting = IonNotifications.live(context, error, ui.trip, true, 1)
+        assertEquals("Ожидание попытки подключения", waiting.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertNull(NotificationCompat.getShortCriticalText(waiting))
+        val failed = IonNotifications.live(context, error, ui.trip, false, 0)
+        assertEquals("Нет связи с колесом", failed.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(error.message, failed.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertTrue(failed.actions.isNullOrEmpty())
     }
 }

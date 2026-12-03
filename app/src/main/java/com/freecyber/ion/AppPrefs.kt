@@ -64,13 +64,22 @@ class AppPrefs(context: Context) {
         true, prefs.getBoolean("bg_reconnect", true),
         prefs.getBoolean("bg_live_notification", false), prefs.getBoolean("keep_screen_on", false),
         prefs.getBoolean("bg_connect_on_launch", true), prefs.getBoolean("bg_gps_track", false),
-        prefs.getInt("bg_reconnect_attempts", ReconnectPolicy.DEFAULT_ATTEMPTS))
+        prefs.getInt("bg_reconnect_attempts", ReconnectPolicy.DEFAULT_ATTEMPTS),
+        LiveCardConfig(
+            items = prefs.getStringSet("live_card_items", null)?.let { names ->
+                LiveCardItem.entries.filterTo(mutableSetOf()) { it.name in names }
+            } ?: LiveCardConfig().items,
+            chip = prefs.getString("live_card_chip", null)?.let { name -> LiveChip.entries.find { it.name == name } }
+                ?: LiveChip.AUTO,
+        ))
     fun setBackground(value: BackgroundConfig) {
         backgroundState.value = value
         prefs.edit { putBoolean("bg_reconnect", value.autoReconnect)
             .putBoolean("bg_live_notification", value.liveNotification).putBoolean("keep_screen_on", value.keepScreenOn)
             .putBoolean("bg_connect_on_launch", value.connectOnLaunch).putBoolean("bg_gps_track", value.gpsTrack)
-            .putInt("bg_reconnect_attempts", value.reconnectAttempts) }
+            .putInt("bg_reconnect_attempts", value.reconnectAttempts)
+            .putStringSet("live_card_items", value.liveCard.items.mapTo(mutableSetOf()) { it.name })
+            .putString("live_card_chip", value.liveCard.chip.name) }
     }
 
     private val updatesState = MutableStateFlow(UpdateConfig(

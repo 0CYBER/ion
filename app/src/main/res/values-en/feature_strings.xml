@@ -8,12 +8,17 @@
     <string name="channel_link">Connection</string>
     <string name="channel_link_hint">Losing and restoring the link to the wheel</string>
     <!-- Live notification -->
-    <string name="live_title_speed">%1$s km/h · %2$d%%</string>
-    <string name="live_title_charging">Charging · %1$d%%</string>
+    <string name="live_charging">Charging</string>
+    <string name="live_connected">Wheel connected</string>
+    <string name="live_disconnected">Wheel disconnected</string>
     <string name="live_title_reconnecting">Reconnecting to the wheel…</string>
-    <string name="live_title_lost">Lost connection to the wheel</string>
+    <string name="live_title_lost">No connection to the wheel</string>
     <string name="live_title_connecting">Connecting to the wheel…</string>
-    <string name="live_text">%1$d °C · range %2$s km · trip %3$s km</string>
+    <string name="live_temperature">%1$d °C</string>
+    <string name="live_range">range %1$d km</string>
+    <string name="live_trip">trip %1$s km</string>
+    <string name="live_retry_waiting">Waiting for the next attempt</string>
+    <string name="live_cancel_connection">Cancel connection</string>
     <string name="live_text_reconnecting">Attempt %1$d</string>
     <string name="live_chip_battery">%1$d%%</string>
     <string name="live_subtext">max %1$s km/h</string>
@@ -29,7 +34,7 @@
     <string name="alert_speed_title">High speed</string>
     <string name="alert_speed_text">%1$d km/h — above your threshold.</string>
     <string name="alert_link_title">Lost connection to the wheel</string>
-    <string name="alert_link_text">Ion is trying to reconnect automatically.</string>
+    <string name="alert_link_text">Wheel data is unavailable until the connection is restored.</string>
     <string name="alert_link_restored">Connection restored</string>
     <string name="alert_error_title">The wheel reports an error</string>
     <!-- Widget -->
@@ -122,7 +127,18 @@
     <string name="bg_reconnect_attempts">Reconnect attempts</string>
     
     <string name="bg_live">Live notification</string>
-    <string name="bg_live_hint">Speed, battery and temperature in the notification shade. When off, only the background connection status appears.</string>
+    <string name="bg_live_hint">Show ride data and connection status in the notification shade.</string>
+    <string name="live_settings_title">Notification contents</string>
+    <string name="live_settings_hint">Metrics, actions and the status bar chip</string>
+    <string name="live_setting_temperature">Temperature</string>
+    <string name="live_setting_distance">Ride distance</string>
+    <string name="live_setting_bar">Battery bar</string>
+    <string name="live_setting_light">Light button</string>
+    <string name="live_setting_disconnect">Disconnect button</string>
+    <string name="live_setting_chip">Status bar chip · Android 16+</string>
+    <string name="live_setting_chip_auto">Auto: speed when moving, battery at rest</string>
+    <string name="live_setting_chip_off">Off</string>
+    <string name="live_settings_reset">Reset contents</string>
     <string name="bg_screen_on">Keep screen on</string>
     <string name="bg_screen_on_hint">While the app is open</string>
     <string name="notif_permission">Allow notifications</string>

@@ -75,10 +75,11 @@ class WheelService : Service() {
         if (graph.companionWheel.showsLiveCard(background)) IonNotifications.LIVE_ID else IonNotifications.GPS_ID
 
     private fun promote(graph: IonGraph): Boolean {
-        val id = notificationId(graph, graph.prefs.background.value)
+        val background = graph.prefs.background.value
+        val id = notificationId(graph, background)
         val notification = if (id == IonNotifications.LIVE_ID) {
             IonNotifications.live(this, graph.ble.state.value, graph.trips.stats.value,
-                graph.monitor.reconnecting.value, graph.monitor.attempt.value)
+                graph.monitor.reconnecting.value, graph.monitor.attempt.value, background.liveCard)
         } else {
             IonNotifications.gpsRecording(this, graph.track.status.value)
         }
@@ -108,15 +109,15 @@ class WheelService : Service() {
 
     private suspend fun observe(graph: IonGraph) {
         var lastGpsStatus: GpsStatus? = null
-        combine(graph.ble.state, graph.trips.stats, graph.monitor.reconnecting, graph.prefs.background, graph.track.status) { s, trip, retry, _, gps ->
-            Snapshot(s, trip, retry, gps)
-        }.conflate().collect { snap ->
-            val background = graph.prefs.background.value
+        val retries = combine(graph.monitor.reconnecting, graph.monitor.attempt, ::Retry)
+        val snapshots = combine(graph.ble.state, graph.trips.stats, retries, graph.prefs.background, graph.track.status, ::Snapshot)
+        snapshots.conflate().collect { snap ->
+            val background = snap.background
             if (!graph.companionWheel.usesForegroundService(background)) {
                 shutdown()
                 return@collect
             }
-            if (linkActive(snap.state, snap.reconnecting)) {
+            if (linkActive(snap.state, snap.retry.active)) {
                 idleStop?.cancel()
                 idleStop = null
             } else if (idleStop == null) {
@@ -131,7 +132,7 @@ class WheelService : Service() {
                 lastGpsStatus = null
                 if (!promote(graph)) shutdown()
             } else if (id == IonNotifications.LIVE_ID) {
-                refresh(graph, snap)
+                refresh(snap)
             } else if (snap.gps != lastGpsStatus && IonNotifications.canPost(this)) {
                 try {
                     NotificationManagerCompat.from(this).notify(id, IonNotifications.gpsRecording(this, snap.gps))
@@ -142,9 +143,9 @@ class WheelService : Service() {
         }
     }
 
-    private fun refresh(graph: IonGraph, snap: Snapshot) {
+    private fun refresh(snap: Snapshot) {
         if (!IonNotifications.canPostLive(this)) return
-        val n = IonNotifications.live(this, snap.state, snap.trip, snap.reconnecting, graph.monitor.attempt.value)
+        val n = IonNotifications.live(this, snap.state, snap.trip, snap.retry.active, snap.retry.attempt, snap.background.liveCard)
         try { NotificationManagerCompat.from(this).notify(IonNotifications.LIVE_ID, n) } catch (_: SecurityException) { }
     }
 
@@ -169,5 +170,6 @@ class WheelService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private data class Snapshot(val state: WheelState, val trip: TripStats, val reconnecting: Boolean, val gps: GpsStatus)
+    private data class Retry(val active: Boolean, val attempt: Int)
+    private data class Snapshot(val state: WheelState, val trip: TripStats, val retry: Retry, val background: BackgroundConfig, val gps: GpsStatus)
 }

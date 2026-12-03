@@ -37,4 +37,16 @@ data class BackgroundConfig(
     val gpsTrack: Boolean = true,
     /** Automatic reconnect attempts after the link drops; 0 is "no limit" (see [ReconnectPolicy.limit]). */
     val reconnectAttempts: Int = ReconnectPolicy.DEFAULT_ATTEMPTS,
+    val liveCard: LiveCardConfig = LiveCardConfig(),
 )
+
+enum class LiveCardItem { SPEED, BATTERY, TEMPERATURE, RANGE, TRIP_DISTANCE, MAX_SPEED, BATTERY_BAR, LIGHT_ACTION, DISCONNECT_ACTION }
+
+enum class LiveChip { AUTO, SPEED, BATTERY, OFF }
+
+data class LiveCardConfig(
+    val items: Set<LiveCardItem> = LiveCardItem.entries.toSet(),
+    val chip: LiveChip = LiveChip.AUTO,
+) {
+    fun withItem(item: LiveCardItem, visible: Boolean) = copy(items = if (visible) items + item else items - item)
+}

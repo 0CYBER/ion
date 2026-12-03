@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Separate channels for ride updates, the background link service and alerts. */
@@ -71,23 +72,45 @@ object IonNotifications {
             .addAction(0, context.getString(R.string.disconnect), serviceAction(context, WheelService.ACTION_DISCONNECT, 1))
             .build()
 
-    /** The ongoing card shown by the foreground service: live figures while connected, state otherwise. */
-    fun live(context: Context, s: WheelState, trip: TripStats, reconnecting: Boolean, attempt: Int): android.app.Notification {
-        val t = s.telemetry
+    /** The ongoing card shown by the foreground service: telemetry and link status never mix. */
+    fun live(
+        context: Context, s: WheelState, trip: TripStats, reconnecting: Boolean, attempt: Int,
+        config: LiveCardConfig = LiveCardConfig(),
+    ): android.app.Notification {
         val connected = s.verifiedV12 && s.phase == Phase.CONNECTED
-        val battery = t?.battery?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100) ?: 0
+        val t = s.telemetry.takeIf { connected }
+        val items = config.items
+        val speed = t?.speed?.takeIf { it.isFinite() }?.let(::abs)
+        val battery = t?.battery?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100)
+        val retrying = reconnecting && s.phase in setOf(Phase.CONNECTING, Phase.DISCOVERING, Phase.IDENTIFYING, Phase.ERROR)
         val title = when {
-            // Standing on the charger: "0.0 km/h" says nothing, the charge does.
-            connected && t != null && t.charging && kotlin.math.abs(t.speed) < 1.0 -> context.getString(R.string.live_title_charging, battery)
-            connected && t != null -> context.getString(R.string.live_title_speed, kotlin.math.abs(t.speed).fmt(1), battery)
-            reconnecting -> context.getString(R.string.live_title_reconnecting)
-            s.phase == Phase.ERROR -> context.getString(R.string.live_title_lost)
-            else -> context.getString(R.string.live_title_connecting)
+            t != null -> buildList {
+                if (t.charging && speed != null && speed < 1.0) add(context.getString(R.string.live_charging))
+                else if (LiveCardItem.SPEED in items && speed != null) add(context.getString(R.string.widget_speed, speed.fmt(1)))
+                if (LiveCardItem.BATTERY in items && battery != null) add(context.getString(R.string.live_chip_battery, battery))
+            }.joinToString(" · ").ifEmpty { context.getString(R.string.live_connected) }
+            connected -> context.getString(R.string.live_connected)
+            retrying -> context.getString(R.string.live_title_reconnecting)
+            else -> context.getString(when (s.phase) {
+                Phase.OFFLINE -> R.string.live_disconnected
+                Phase.SCANNING -> R.string.ble_scanning
+                Phase.CONNECTING -> R.string.live_title_connecting
+                Phase.DISCOVERING -> R.string.ble_discovering
+                Phase.IDENTIFYING -> R.string.ble_identifying
+                Phase.CONNECTED -> R.string.ble_identifying
+                Phase.ERROR -> R.string.live_title_lost
+            })
         }
         val text = when {
-            connected && t != null -> context.getString(R.string.live_text, maxOf(t.mosTemp, t.motorTemp), t.rangeKm.roundToInt().toString(), trip.distanceKm.fmt(1))
-            reconnecting -> context.getString(R.string.live_text_reconnecting, attempt + 1)
-            else -> s.message
+            t != null -> buildList {
+                if (LiveCardItem.TEMPERATURE in items) add(context.getString(R.string.live_temperature, maxOf(t.mosTemp, t.motorTemp)))
+                if (LiveCardItem.RANGE in items && t.rangeKm.isFinite()) add(context.getString(R.string.live_range, t.rangeKm.roundToInt()))
+                if (LiveCardItem.TRIP_DISTANCE in items && trip.distanceKm.isFinite()) add(context.getString(R.string.live_trip, trip.distanceKm.fmt(1)))
+            }.joinToString(" · ").takeIf { it.isNotEmpty() }
+            retrying -> if (attempt <= 0 || s.phase == Phase.ERROR) context.getString(R.string.live_retry_waiting)
+                else context.getString(R.string.live_text_reconnecting, attempt)
+            s.phase == Phase.ERROR -> s.message.takeIf { it.isNotBlank() && it != title }
+            else -> null
         }
         val b = NotificationCompat.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_ion)
@@ -98,26 +121,37 @@ object IonNotifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))
         if (connected && t != null) {
-            if (Build.VERSION.SDK_INT >= 36) {
-                b.setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(100))
-                    .setProgress(battery))
-            } else {
-                b.setProgress(100, battery, false)
+            if (LiveCardItem.BATTERY_BAR in items && battery != null) {
+                if (Build.VERSION.SDK_INT >= 36) {
+                    b.setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(100))
+                        .setProgress(battery))
+                } else {
+                    b.setProgress(100, battery, false)
+                }
             }
-            b.setRequestPromotedOngoing(true)
-            b.setShortCriticalText(statusChip(context, t.speed, battery))
-            b.setSubText(context.getString(R.string.live_subtext, trip.maxSpeed.fmt(1)))
-            b.addAction(0, context.getString(if (t.lowBeam) R.string.action_light_off else R.string.action_light_on),
-                serviceAction(context, WheelService.ACTION_TOGGLE_LIGHT, 2))
+            val chip = when (config.chip) {
+                LiveChip.AUTO -> if (speed != null && speed >= 1.0) speedChip(context, speed)
+                    else battery?.let { context.getString(R.string.live_chip_battery, it) }
+                LiveChip.SPEED -> speed?.let { speedChip(context, it) }
+                LiveChip.BATTERY -> battery?.let { context.getString(R.string.live_chip_battery, it) }
+                LiveChip.OFF -> null
+            }
+            if (chip != null) b.setRequestPromotedOngoing(true).setShortCriticalText(chip)
+            if (LiveCardItem.MAX_SPEED in items && trip.maxSpeed.isFinite())
+                b.setSubText(context.getString(R.string.live_subtext, trip.maxSpeed.fmt(1)))
+            if (LiveCardItem.LIGHT_ACTION in items)
+                b.addAction(0, context.getString(if (t.lowBeam) R.string.action_light_off else R.string.action_light_on),
+                    serviceAction(context, WheelService.ACTION_TOGGLE_LIGHT, 2))
         }
-        b.addAction(0, context.getString(R.string.disconnect), serviceAction(context, WheelService.ACTION_DISCONNECT, 1))
+        if (LiveCardItem.DISCONNECT_ACTION in items && (retrying || s.phase !in setOf(Phase.OFFLINE, Phase.SCANNING, Phase.ERROR))) {
+            b.addAction(0, context.getString(if (connected) R.string.disconnect else R.string.live_cancel_connection),
+                serviceAction(context, WheelService.ACTION_DISCONNECT, 1))
+        }
         return b.build()
     }
 
-    /** Status-bar chip text: a handful of characters, so only the number that matters right now. */
-    internal fun statusChip(context: Context, speed: Double, battery: Int): String =
-        if (speed.isFinite() && kotlin.math.abs(speed) >= 1.0) context.getString(R.string.widget_speed, kotlin.math.abs(speed).roundToInt().toString())
-        else context.getString(R.string.live_chip_battery, battery)
+    private fun speedChip(context: Context, speed: Double): String =
+        context.getString(R.string.widget_speed, speed.roundToInt().toString())
 
     fun alert(context: Context, alert: Alert) {
         if (!canPost(context)) return
