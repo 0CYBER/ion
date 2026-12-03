@@ -14,7 +14,6 @@ import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,7 +107,6 @@ internal object EditorSample {
 /** Background link, live notification and alert thresholds in one place. */
 @Composable internal fun BackgroundScreen(prefs: PrefsUi,actions: Actions,onBack: ()->Unit) {
     val bg=prefs.background; val al=prefs.alerts
-    var showLiveOptions by rememberSaveable { mutableStateOf(false) }
     IonPage(stringResource(R.string.bg_title),stringResource(R.string.bg_hint),onBack) {
         item(key="bg-title",contentType="section") {SectionHeader(stringResource(R.string.bg_section))}
         item(key="bg",contentType="group") {
@@ -129,19 +127,12 @@ internal object EditorSample {
             }
         }
         if (bg.liveNotification) {
-            item(key="live-options-toggle",contentType="group") {
-                ActionRow(stringResource(R.string.live_settings_title),stringResource(R.string.live_settings_hint),
-                    if (showLiveOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore) {
-                    showLiveOptions = !showLiveOptions
-                }
-            }
-            if (showLiveOptions) item(key="live-options",contentType="group") {
-                GroupColumn {
-                    LiveCardOptions(bg.liveCard, { actions.setBackground(bg.copy(liveCard = it)) }) { icon, title, checked, change ->
-                        SwitchRow(icon, title, checked, enabled = true, change = change)
-                    }
-                }
-            }
+            liveCardOptions(bg.liveCard, { actions.setBackground(bg.copy(liveCard = it)) },
+                header = { SectionHeader(it) },
+                expand = { icon, title, summary, content -> ExpandRow(icon, title, summary, content) },
+                switchRow = { icon, title, checked, change ->
+                    SwitchRow(icon, title, checked, enabled = true, change = change)
+                })
         }
         item(key="alerts-title",contentType="section") {SectionHeader(stringResource(R.string.alerts_section))}
         item(key="alerts",contentType="group") {

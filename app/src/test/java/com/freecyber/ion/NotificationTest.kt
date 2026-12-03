@@ -2,6 +2,7 @@ package com.freecyber.ion
 
 import android.app.Application
 import android.app.Notification
+import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import androidx.core.app.NotificationCompat
@@ -145,7 +146,8 @@ class NotificationTest {
 
     @Test fun liveCardCanHideAllMetricsAndActions() {
         val ui = Samples.live()
-        val n = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, LiveCardConfig(emptySet(), LiveChip.OFF))
+        val config = LiveCardConfig(emptySet(), LiveChip.OFF, LiveBar.OFF, LiveAction.OFF, LiveAction.OFF)
+        val n = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, config)
         assertEquals("Колесо подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT))
         assertNull(n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
@@ -157,7 +159,7 @@ class NotificationTest {
     @Test fun metricsAndChipModesAreIndependent() {
         val ui = Samples.live()
         val wheel = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(speed = 0.4, battery = 55.0))
-        val config = LiveCardConfig(setOf(LiveCardItem.TRIP_DISTANCE), LiveChip.BATTERY)
+        val config = LiveCardConfig(setOf(LiveCardItem.TRIP_DISTANCE), LiveChip.BATTERY, bar = LiveBar.OFF)
         fun card(mode: LiveChip) = IonNotifications.live(context, wheel, ui.trip, false, 0, config.copy(chip = mode))
         val n = card(LiveChip.BATTERY)
         assertEquals("Колесо подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
@@ -169,10 +171,49 @@ class NotificationTest {
 
     @Test fun emptyItemsAndSelectedChipSurviveReload() {
         val prefs = AppPrefs(context)
-        val config = LiveCardConfig(emptySet(), LiveChip.SPEED)
+        val config = LiveCardConfig(emptySet(), LiveChip.SPEED, LiveBar.PWM, LiveAction.HIGH_BEAM, LiveAction.OPEN_APP)
         assertEquals(LiveCardConfig(), prefs.background.value.liveCard)
         prefs.setBackground(prefs.background.value.copy(liveCard = config))
         assertEquals(config, AppPrefs(context).background.value.liveCard)
+    }
+
+    @Test fun previousTogglesBecomeBarAndButtonChoices() {
+        context.getSharedPreferences("vela_preferences", Context.MODE_PRIVATE).edit()
+            .putStringSet("live_card_items", setOf("SPEED", "DISCONNECT_ACTION"))
+            .putString("live_card_chip", "OFF").commit()
+        val prefs = AppPrefs(context)
+        val expected = LiveCardConfig(setOf(LiveCardItem.SPEED), LiveChip.OFF, LiveBar.OFF,
+            LiveAction.OFF, LiveAction.DISCONNECT)
+        assertEquals(expected, prefs.background.value.liveCard)
+        prefs.setBackground(prefs.background.value)
+        assertEquals(expected, AppPrefs(context).background.value.liveCard)
+    }
+
+    @Test fun barUsesSelectedMetricAndNeverShowsStaleProgress() {
+        val ui = Samples.live()
+        val wheel = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(speed = -23.6, battery = 55.0, pwm = -72.6))
+        fun extras(bar: LiveBar, state: WheelState = wheel) =
+            IonNotifications.live(context, state, ui.trip, false, 0, LiveCardConfig(bar = bar)).extras
+        assertEquals(55, extras(LiveBar.BATTERY).getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(24, extras(LiveBar.SPEED).getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(wheel.model?.maxSpeedKmh ?: 60, extras(LiveBar.SPEED).getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(73, extras(LiveBar.PWM).getInt(Notification.EXTRA_PROGRESS))
+        assertTrue(extras(LiveBar.PWM).getCharSequence(Notification.EXTRA_TEXT).toString().contains("PWM 73%"))
+        assertEquals(0, extras(LiveBar.OFF).getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(0, extras(LiveBar.PWM, wheel.copy(phase = Phase.OFFLINE)).getInt(Notification.EXTRA_PROGRESS_MAX))
+    }
+
+    @Test fun choosingAnOccupiedActionSwapsSlotsAndUsesMatchingIntents() {
+        val ui = Samples.live()
+        val config = LiveCardConfig(firstAction = LiveAction.HIGH_BEAM, secondAction = LiveAction.OPEN_APP)
+            .withAction(first = true, action = LiveAction.OPEN_APP)
+        val card = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, config)
+        assertEquals(2, card.actions.size)
+        assertEquals(IonNotifications.openApp(context), card.actions[0].actionIntent)
+        assertEquals(IonNotifications.serviceAction(context, WheelService.ACTION_TOGGLE_HIGH_BEAM, 3), card.actions[1].actionIntent)
+        val offline = IonNotifications.live(context, ui.wheel.copy(phase = Phase.OFFLINE), ui.trip, false, 0, config)
+        assertEquals(1, offline.actions.size)
+        assertEquals(IonNotifications.openApp(context), offline.actions[0].actionIntent)
     }
 
     @Test fun waitingForRetryDoesNotShowStaleAttemptOrTelemetry() {

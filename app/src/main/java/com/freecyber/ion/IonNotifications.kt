@@ -82,6 +82,14 @@ object IonNotifications {
         val items = config.items
         val speed = t?.speed?.takeIf { it.isFinite() }?.let(::abs)
         val battery = t?.battery?.takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100)
+        val pwm = t?.pwm?.takeIf { it.isFinite() }?.let { abs(it).coerceIn(0.0, 100.0).roundToInt() }
+        val speedMax = s.model?.maxSpeedKmh ?: 60
+        val scale = when (config.bar) {
+            LiveBar.BATTERY -> battery
+            LiveBar.SPEED -> speed?.roundToInt()?.coerceAtMost(speedMax)
+            LiveBar.PWM -> pwm
+            LiveBar.OFF -> null
+        }
         val retrying = reconnecting && s.phase in setOf(Phase.CONNECTING, Phase.DISCOVERING, Phase.IDENTIFYING, Phase.ERROR)
         val title = when {
             t != null -> buildList {
@@ -103,6 +111,9 @@ object IonNotifications {
         }
         val text = when {
             t != null -> buildList {
+                if (config.bar == LiveBar.PWM && pwm != null) add(context.getString(R.string.live_pwm, pwm))
+                if (config.bar == LiveBar.SPEED && LiveCardItem.SPEED !in items && speed != null)
+                    add(context.getString(R.string.widget_speed, speed.fmt(1)))
                 if (LiveCardItem.TEMPERATURE in items) add(context.getString(R.string.live_temperature, maxOf(t.mosTemp, t.motorTemp)))
                 if (LiveCardItem.RANGE in items && t.rangeKm.isFinite()) add(context.getString(R.string.live_range, t.rangeKm.roundToInt()))
                 if (LiveCardItem.TRIP_DISTANCE in items && trip.distanceKm.isFinite()) add(context.getString(R.string.live_trip, trip.distanceKm.fmt(1)))
@@ -121,12 +132,13 @@ object IonNotifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))
         if (connected && t != null) {
-            if (LiveCardItem.BATTERY_BAR in items && battery != null) {
+            if (scale != null) {
+                val max = if (config.bar == LiveBar.SPEED) speedMax else 100
                 if (Build.VERSION.SDK_INT >= 36) {
-                    b.setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(100))
-                        .setProgress(battery))
+                    b.setStyle(NotificationCompat.ProgressStyle().addProgressSegment(NotificationCompat.ProgressStyle.Segment(max))
+                        .setProgress(scale))
                 } else {
-                    b.setProgress(100, battery, false)
+                    b.setProgress(max, scale, false)
                 }
             }
             val chip = when (config.chip) {
@@ -139,13 +151,22 @@ object IonNotifications {
             if (chip != null) b.setRequestPromotedOngoing(true).setShortCriticalText(chip)
             if (LiveCardItem.MAX_SPEED in items && trip.maxSpeed.isFinite())
                 b.setSubText(context.getString(R.string.live_subtext, trip.maxSpeed.fmt(1)))
-            if (LiveCardItem.LIGHT_ACTION in items)
-                b.addAction(0, context.getString(if (t.lowBeam) R.string.action_light_off else R.string.action_light_on),
-                    serviceAction(context, WheelService.ACTION_TOGGLE_LIGHT, 2))
         }
-        if (LiveCardItem.DISCONNECT_ACTION in items && (retrying || s.phase !in setOf(Phase.OFFLINE, Phase.SCANNING, Phase.ERROR))) {
-            b.addAction(0, context.getString(if (connected) R.string.disconnect else R.string.live_cancel_connection),
-                serviceAction(context, WheelService.ACTION_DISCONNECT, 1))
+        val canCancel = retrying || s.phase in setOf(Phase.CONNECTING, Phase.DISCOVERING, Phase.IDENTIFYING, Phase.CONNECTED)
+        for (action in listOf(config.firstAction, config.secondAction)) {
+            when (action) {
+                LiveAction.LOW_BEAM -> if (t != null) b.addAction(0,
+                    context.getString(if (t.lowBeam) R.string.action_light_off else R.string.action_light_on),
+                    serviceAction(context, WheelService.ACTION_TOGGLE_LIGHT, 2))
+                LiveAction.HIGH_BEAM -> if (t != null) b.addAction(0,
+                    context.getString(if (t.highBeam) R.string.live_high_beam_off else R.string.live_high_beam_on),
+                    serviceAction(context, WheelService.ACTION_TOGGLE_HIGH_BEAM, 3))
+                LiveAction.DISCONNECT -> if (canCancel) b.addAction(0,
+                    context.getString(if (connected) R.string.disconnect else R.string.live_cancel_connection),
+                    serviceAction(context, WheelService.ACTION_DISCONNECT, 1))
+                LiveAction.OPEN_APP -> b.addAction(0, context.getString(R.string.live_open_app), openApp(context))
+                LiveAction.OFF -> Unit
+            }
         }
         return b.build()
     }

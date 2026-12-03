@@ -40,13 +40,25 @@ data class BackgroundConfig(
     val liveCard: LiveCardConfig = LiveCardConfig(),
 )
 
-enum class LiveCardItem { SPEED, BATTERY, TEMPERATURE, RANGE, TRIP_DISTANCE, MAX_SPEED, BATTERY_BAR, LIGHT_ACTION, DISCONNECT_ACTION }
+enum class LiveCardItem { SPEED, BATTERY, TEMPERATURE, RANGE, TRIP_DISTANCE, MAX_SPEED }
+
+enum class LiveBar { BATTERY, SPEED, PWM, OFF }
+enum class LiveAction { LOW_BEAM, HIGH_BEAM, DISCONNECT, OPEN_APP, OFF }
 
 enum class LiveChip { AUTO, SPEED, BATTERY, OFF }
 
 data class LiveCardConfig(
     val items: Set<LiveCardItem> = LiveCardItem.entries.toSet(),
     val chip: LiveChip = LiveChip.AUTO,
+    val bar: LiveBar = LiveBar.BATTERY,
+    val firstAction: LiveAction = LiveAction.LOW_BEAM,
+    val secondAction: LiveAction = LiveAction.DISCONNECT,
 ) {
     fun withItem(item: LiveCardItem, visible: Boolean) = copy(items = if (visible) items + item else items - item)
+
+    // Choosing an action already in the other slot swaps the buttons rather than duplicating it.
+    fun withAction(first: Boolean, action: LiveAction): LiveCardConfig = when {
+        first -> copy(firstAction = action, secondAction = if (action == secondAction && action != LiveAction.OFF) firstAction else secondAction)
+        else -> copy(secondAction = action, firstAction = if (action == firstAction && action != LiveAction.OFF) secondAction else firstAction)
+    }
 }

@@ -23,6 +23,7 @@ class WheelService : Service() {
         const val ACTION_CONNECT = "com.freecyber.ion.action.CONNECT"
         const val ACTION_DISCONNECT = "com.freecyber.ion.action.DISCONNECT"
         const val ACTION_TOGGLE_LIGHT = "com.freecyber.ion.action.TOGGLE_LIGHT"
+        const val ACTION_TOGGLE_HIGH_BEAM = "com.freecyber.ion.action.TOGGLE_HIGH_BEAM"
         /** Minimum spacing of live-card refreshes; Android throttles faster updates anyway. */
         const val UPDATE_INTERVAL_MS = 1_000L
         /** Grace period before the service stops once the link is idle, so a quick reconnect keeps the card. */
@@ -43,9 +44,12 @@ class WheelService : Service() {
             when (action) {
                 ACTION_DISCONNECT -> graph.monitor.userDisconnect()
                 ACTION_CONNECT -> graph.saved.value?.let { if (graph.ble.hasPermissions()) graph.monitor.userConnect(it) }
-                ACTION_TOGGLE_LIGHT -> graph.ble.state.value.takeIf { it.verifiedV12 && it.phase == Phase.CONNECTED }?.telemetry?.let { t ->
-                    graph.ble.apply(V12Protocol.Write(V12Protocol.Control.LIGHTS, if (t.lowBeam) 0 else 1, if (t.highBeam) 1 else 0))
-                }
+                ACTION_TOGGLE_LIGHT, ACTION_TOGGLE_HIGH_BEAM -> graph.ble.state.value
+                    .takeIf { it.verifiedV12 && it.phase == Phase.CONNECTED }?.telemetry?.let { t ->
+                        val low = if (action == ACTION_TOGGLE_LIGHT) !t.lowBeam else t.lowBeam
+                        val high = if (action == ACTION_TOGGLE_HIGH_BEAM) !t.highBeam else t.highBeam
+                        graph.ble.apply(V12Protocol.Write(V12Protocol.Control.LIGHTS, if (low) 1 else 0, if (high) 1 else 0))
+                    }
             }
         }
     }
