@@ -12,6 +12,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,14 +64,20 @@ internal fun LazyListScope.liveCardOptions(
         }
     }
     item(key = "live-chip", contentType = "expander") {
-        val available = Build.VERSION.SDK_INT >= 36
-        val summary = if (available) config.chip.label else R.string.live_chip_requires_android
-        expand(Icons.Rounded.NotificationsActive, stringResource(R.string.live_setting_chip), stringResource(summary)) {
-            if (available) {
-                LiveChoices(LiveChip.entries, config.chip, { it.label }) { onChange(config.copy(chip = it)) }
-                val context = LocalContext.current
-                TextButton(onClick = { IonNotifications.openChipSettings(context) }) {
-                    Text(stringResource(R.string.live_chip_system_settings))
+        LiveChipSettings(config, onChange, expand)
+    }
+    if (Build.VERSION.SDK_INT >= 36 && config.chip == LiveChip.AUTO) {
+        item(key = "live-chip-moving", contentType = "expander") {
+            expand(Icons.Rounded.Speed, stringResource(R.string.live_chip_moving), stringResource(config.chipMoving.label)) {
+                LiveChoices(LiveChip.entries.filter { it != LiveChip.AUTO }, config.chipMoving, { it.label }) {
+                    onChange(config.copy(chipMoving = it))
+                }
+            }
+        }
+        item(key = "live-chip-stopped", contentType = "expander") {
+            expand(Icons.Rounded.Pause, stringResource(R.string.live_chip_stopped), stringResource(config.chipStopped.label)) {
+                LiveChoices(LiveChip.entries.filter { it != LiveChip.AUTO }, config.chipStopped, { it.label }) {
+                    onChange(config.copy(chipStopped = it))
                 }
             }
         }
@@ -74,6 +85,44 @@ internal fun LazyListScope.liveCardOptions(
     item(key = "live-reset", contentType = "button") {
         TextButton(onClick = { onChange(LiveCardConfig()) }, enabled = config != LiveCardConfig()) {
             Text(stringResource(R.string.live_settings_reset))
+        }
+    }
+}
+
+@Composable
+private fun LiveChipSettings(
+    config: LiveCardConfig,
+    onChange: (LiveCardConfig) -> Unit,
+    expand: @Composable (ImageVector, String, String, @Composable ColumnScope.() -> Unit) -> Unit,
+) {
+    val context = LocalContext.current
+    val available = Build.VERSION.SDK_INT >= 36
+    var allowed by remember(context) { mutableStateOf(IonNotifications.canPromote(context)) }
+    LifecycleResumeEffect(context) {
+        allowed = IonNotifications.canPromote(context)
+        onPauseOrDispose { }
+    }
+    val needsPermission = available && config.chip != LiveChip.OFF && !allowed
+    val summary = when {
+        !available -> stringResource(R.string.live_chip_requires_android)
+        needsPermission -> stringResource(R.string.live_chip_needs_permission)
+        else -> stringResource(config.chip.label)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        expand(Icons.Rounded.NotificationsActive, stringResource(R.string.live_setting_chip), summary) {
+            if (available) {
+                LiveChoices(LiveChip.entries, config.chip, { it.label }) { choice ->
+                    // A changed mode is handled by MainActivity; tapping the selected mode is still an explicit request.
+                    if (choice == config.chip && needsPermission) IonNotifications.openChipSettings(context)
+                    onChange(config.copy(chip = choice))
+                }
+                if (!needsPermission) TextButton(onClick = { IonNotifications.openChipSettings(context) }) {
+                    Text(stringResource(R.string.live_chip_system_settings))
+                }
+            }
+        }
+        if (needsPermission) androidx.compose.material3.FilledTonalButton(onClick = { IonNotifications.openChipSettings(context) }) {
+            Text(stringResource(R.string.live_chip_allow))
         }
     }
 }
@@ -112,5 +161,12 @@ private val LiveChip.label get() = when (this) {
     LiveChip.AUTO -> R.string.live_setting_chip_auto
     LiveChip.SPEED -> R.string.tile_speed
     LiveChip.BATTERY -> R.string.tile_battery
+    LiveChip.PWM -> R.string.tile_pwm
+    LiveChip.POWER -> R.string.tile_power
+    LiveChip.VOLTAGE -> R.string.metric_voltage
+    LiveChip.MOTOR_TEMP -> R.string.temperature_motor
+    LiveChip.MOS_TEMP -> R.string.temperature_mos
+    LiveChip.TRIP_DISTANCE -> R.string.live_setting_distance
+    LiveChip.RANGE -> R.string.tile_range
     LiveChip.OFF -> R.string.live_option_off
 }

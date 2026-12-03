@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             val trips by model.history.trips.collectAsStateWithLifecycle()
             var notificationsAllowed by remember { mutableStateOf(IonNotifications.canPost(this)) }
             var batteryUnrestricted by remember { mutableStateOf(batteryUnrestricted()) }
+            var chipPermissionPending by rememberSaveable { mutableStateOf(false) }
             var locationAllowed by remember { mutableStateOf(model.ble.grantedLocation()) }
             var bluetoothAllowed by remember { mutableStateOf(model.ble.hasPermissions()) }
             fun locationServicesEnabled() = getSystemService(LocationManager::class.java)
@@ -164,6 +165,12 @@ class MainActivity : ComponentActivity() {
                     if (saved == null) model.scan() else connect(saved)
                 }
                 onboarding = false
+                if (chipPermissionPending) {
+                    chipPermissionPending = false
+                    val config = model.prefs.background.value
+                    if (Build.VERSION.SDK_INT >= 36 && config.liveNotification && config.liveCard.chip != LiveChip.OFF &&
+                        IonNotifications.canPost(this) && !IonNotifications.canPromote(this)) IonNotifications.openChipSettings(this)
+                }
             }
             SideEffect { WindowCompat.getInsetsController(window,window.decorView).apply {
                 isAppearanceLightStatusBars=!dark; isAppearanceLightNavigationBars=!dark
@@ -196,9 +203,14 @@ class MainActivity : ComponentActivity() {
                     setDashboard=model.prefs::setDashboard,setSoundLabels=model.prefs::setSoundLabels,
                     lights=LightUi(setDesigns=model.prefs::setLightDesigns,upload={ d -> model.ble.uploadLight(d, model.prefs.lightDesigns.value) },
                         list=model.ble::listLights,clearTransfer=model.ble::clearLightTransfer,delete=model.ble::deleteLights,setLast=model.prefs::setLightLast),setAlerts=model.prefs::setAlerts,setBackground={ config ->
+                        val requestChip = Build.VERSION.SDK_INT >= 36 &&
+                            IonNotifications.shouldRequestChipPermission(background, config) && !IonNotifications.canPromote(this)
                         model.prefs.setBackground(config)
                         if ((config.gpsTrack && !background.gpsTrack && !locationAllowed) ||
-                            (config.liveNotification && !background.liveNotification && !notificationsAllowed)) onboarding = true
+                            (config.liveNotification && !background.liveNotification && !notificationsAllowed)) {
+                            chipPermissionPending = requestChip
+                            onboarding = true
+                        } else if (requestChip) IonNotifications.openChipSettings(this)
                     },
                     resetTrip=model::resetTrip,shareCsv={exportTrip(it,false)},shareGpx={exportTrip(it,true)},
                     deleteTrip=model.history::delete,shareAllCsv=::exportAllTrips,

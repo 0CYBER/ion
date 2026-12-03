@@ -51,6 +51,15 @@ object IonNotifications {
         context.getSystemService(NotificationManager::class.java)
             ?.getNotificationChannel(CHANNEL_LIVE)?.importance != NotificationManager.IMPORTANCE_NONE
 
+    fun canPromote(context: Context): Boolean = Build.VERSION.SDK_INT >= 36 &&
+        context.getSystemService(NotificationManager::class.java)?.canPostPromotedNotifications() == true
+
+    internal fun shouldRequestChipPermission(previous: BackgroundConfig, next: BackgroundConfig): Boolean =
+        next.liveNotification && next.liveCard.chip != LiveChip.OFF && (
+            !previous.liveNotification || previous.liveCard.chip != next.liveCard.chip ||
+                previous.liveCard.chipMoving != next.liveCard.chipMoving ||
+                previous.liveCard.chipStopped != next.liveCard.chipStopped)
+
     internal fun openChipSettings(context: Context) {
         val actions = if (Build.VERSION.SDK_INT >= 36) listOf(
             Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS, Settings.ACTION_APP_NOTIFICATION_SETTINGS
@@ -153,12 +162,26 @@ object IonNotifications {
                     b.setProgress(max, scale, false)
                 }
             }
-            val chip = when (config.chip) {
-                LiveChip.AUTO -> if (speed != null && speed >= 1.0) speedChip(context, speed)
-                    else battery?.let { context.getString(R.string.live_chip_battery, it) }
+            val chip = when (config.chipAt(speed)) {
                 LiveChip.SPEED -> speed?.let { speedChip(context, it) }
                 LiveChip.BATTERY -> battery?.let { context.getString(R.string.live_chip_battery, it) }
-                LiveChip.OFF -> null
+                LiveChip.PWM -> pwm?.let { context.getString(R.string.live_chip_pwm, it) }
+                LiveChip.POWER -> t.power.takeIf { it.isFinite() }?.let { power ->
+                    if (abs(power) >= 1_000.0) context.getString(R.string.live_chip_kw, (power / 1_000).fmt(1))
+                    else context.getString(R.string.live_chip_watts, power.roundToInt())
+                }
+                LiveChip.VOLTAGE -> t.voltage.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                    context.getString(R.string.live_chip_volts, it.fmt(1))
+                }
+                LiveChip.MOTOR_TEMP -> t.motorTemp.takeIf { it in -50..180 }?.let { context.getString(R.string.live_chip_temp, it) }
+                LiveChip.MOS_TEMP -> t.mosTemp.takeIf { it in -50..180 }?.let { context.getString(R.string.live_chip_temp, it) }
+                LiveChip.TRIP_DISTANCE -> trip.distanceKm.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                    context.getString(R.string.live_chip_km, it.fmt(if (it < 100) 1 else 0))
+                }
+                LiveChip.RANGE -> t.rangeKm.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                    context.getString(R.string.live_chip_km, it.roundToInt().toString())
+                }
+                LiveChip.AUTO, LiveChip.OFF -> null
             }
             if (chip != null) b.setRequestPromotedOngoing(true).setShortCriticalText(chip)
             if (LiveCardItem.MAX_SPEED in items && trip.maxSpeed.isFinite())

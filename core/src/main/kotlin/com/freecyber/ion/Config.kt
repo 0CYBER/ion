@@ -45,7 +45,7 @@ enum class LiveCardItem { SPEED, BATTERY, TEMPERATURE, RANGE, TRIP_DISTANCE, MAX
 enum class LiveBar { BATTERY, SPEED, PWM, OFF }
 enum class LiveAction { LOW_BEAM, HIGH_BEAM, DISCONNECT, OPEN_APP, OFF }
 
-enum class LiveChip { AUTO, SPEED, BATTERY, OFF }
+enum class LiveChip { AUTO, SPEED, BATTERY, PWM, POWER, VOLTAGE, MOTOR_TEMP, MOS_TEMP, TRIP_DISTANCE, RANGE, OFF }
 
 data class LiveCardConfig(
     val items: Set<LiveCardItem> = LiveCardItem.entries.toSet(),
@@ -53,8 +53,17 @@ data class LiveCardConfig(
     val bar: LiveBar = LiveBar.BATTERY,
     val firstAction: LiveAction = LiveAction.LOW_BEAM,
     val secondAction: LiveAction = LiveAction.DISCONNECT,
+    val chipMoving: LiveChip = LiveChip.SPEED,
+    val chipStopped: LiveChip = LiveChip.BATTERY,
 ) {
     fun withItem(item: LiveCardItem, visible: Boolean) = copy(items = if (visible) items + item else items - item)
+
+    fun chipAt(speed: Double?): LiveChip {
+        if (chip != LiveChip.AUTO) return chip
+        val moving = speed != null && speed.isFinite() && kotlin.math.abs(speed) >= 1.0
+        val selected = if (moving) chipMoving else chipStopped
+        return selected.takeUnless { it == LiveChip.AUTO } ?: if (moving) LiveChip.SPEED else LiveChip.BATTERY
+    }
 
     // Choosing an action already in the other slot swaps the buttons rather than duplicating it.
     fun withAction(first: Boolean, action: LiveAction): LiveCardConfig = when {

@@ -77,6 +77,10 @@ class AppPrefs(context: Context) {
                     ?: if (wasVisible("LIGHT_ACTION")) LiveAction.LOW_BEAM else LiveAction.OFF,
                 secondAction = LiveAction.entries.find { it.name == prefs.getString("live_card_action_2", null) }
                     ?: if (wasVisible("DISCONNECT_ACTION")) LiveAction.DISCONNECT else LiveAction.OFF,
+                chipMoving = LiveChip.entries.find { it != LiveChip.AUTO && it.name == prefs.getString("live_chip_moving", null) }
+                    ?: LiveChip.SPEED,
+                chipStopped = LiveChip.entries.find { it != LiveChip.AUTO && it.name == prefs.getString("live_chip_stopped", null) }
+                    ?: LiveChip.BATTERY,
             ))
     }
     fun setBackground(value: BackgroundConfig) {
@@ -89,7 +93,9 @@ class AppPrefs(context: Context) {
             .putString("live_card_chip", value.liveCard.chip.name)
             .putString("live_card_bar", value.liveCard.bar.name)
             .putString("live_card_action_1", value.liveCard.firstAction.name)
-            .putString("live_card_action_2", value.liveCard.secondAction.name) }
+            .putString("live_card_action_2", value.liveCard.secondAction.name)
+            .putString("live_chip_moving", value.liveCard.chipMoving.name)
+            .putString("live_chip_stopped", value.liveCard.chipStopped.name) }
     }
 
     private val updatesState = MutableStateFlow(UpdateConfig(
