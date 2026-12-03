@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Session coordinator living in the process scope: feeds the trip recorder, evaluates alerts, keeps the
  * foreground service in step with the link and restores a link that dropped without the user asking. */
@@ -24,6 +25,7 @@ class WheelMonitor(private val graph: IonGraph) {
     private val attemptState = MutableStateFlow(0)
     val attempt: StateFlow<Int> = attemptState.asStateFlow()
     private var reconnectJob: Job? = null
+    private var checkingPowerOff = false
     private var lastPhase = Phase.OFFLINE
     private var userStopped = true
     private var requestedAddress: String? = null
@@ -49,7 +51,7 @@ class WheelMonitor(private val graph: IonGraph) {
         graph.scope.launch { graph.ble.state.collect { onState(it) } }
         graph.scope.launch {
             graph.prefs.background.collect { config ->
-                if (!config.autoReconnect || !config.keepAlive) cancelReconnect()
+                if ((!config.autoReconnect || !config.keepAlive) && !checkingPowerOff) cancelReconnect()
                 refreshRecording()
             }
         }
@@ -109,8 +111,9 @@ class WheelMonitor(private val graph: IonGraph) {
     }
 
     fun resumeSavedLink() {
-        if (graph.ble.state.value.phase == Phase.ERROR && reconnectJob?.isActive != true &&
-            graph.ble.hasPermissions()) onLinkFailed()
+        val state = graph.ble.state.value
+        if (state.phase == Phase.ERROR && state.powerOff != PowerOffStatus.SUSPECTED &&
+            reconnectJob?.isActive != true && graph.ble.hasPermissions()) onLinkFailed()
     }
 
     fun resumeCompanionLink(address: String) {
@@ -140,6 +143,7 @@ class WheelMonitor(private val graph: IonGraph) {
 
     private fun cancelReconnect() {
         reconnectJob?.cancel(); reconnectJob = null
+        checkingPowerOff = false
         reconnectingState.value = false; attemptState.value = 0
     }
 
@@ -152,10 +156,13 @@ class WheelMonitor(private val graph: IonGraph) {
             summary(now)?.let(graph.history::checkpoint)
         }
 
-        if (s.phase == Phase.ERROR && lastPhase != Phase.ERROR && reconnectJob?.isActive != true) onLinkFailed()
+        if (s.phase == Phase.ERROR && lastPhase != Phase.ERROR && reconnectJob?.isActive != true) {
+            if (s.powerOff == PowerOffStatus.SUSPECTED && !userStopped) checkPowerOff()
+            else onLinkFailed()
+        }
 
         val errors = s.records[V12Protocol.Read.TELEMETRY]?.frame?.let { f -> V12Protocol.errors(f).filterNot(WheelErrors::isBenign).toSet() } ?: emptySet()
-        val input = AlertInput(connected, linkLost = s.phase == Phase.ERROR || reconnectingState.value,
+        val input = AlertInput(connected, linkLost = !checkingPowerOff && (s.phase == Phase.ERROR || reconnectingState.value),
             battery = s.telemetry?.battery, charging = s.telemetry?.charging ?: false,
             mosTemp = s.telemetry?.mosTemp, motorTemp = s.telemetry?.motorTemp, speed = s.telemetry?.speed, errors = errors)
         val config = graph.prefs.alerts.value
@@ -215,6 +222,31 @@ class WheelMonitor(private val graph: IonGraph) {
             else WheelService.ensureRunning(graph.context)
     }
 
+    private fun checkPowerOff() {
+        val bg = graph.prefs.background.value
+        val device = graph.saved.value?.takeIf { it.address == requestedAddress && bg.autoReconnect && bg.keepAlive && graph.ble.hasPermissions() }
+        checkingPowerOff = true
+        reconnectingState.value = device != null
+        attemptState.value = if (device != null) 1 else 0
+        reconnectJob = graph.scope.launch {
+            try {
+                val recovered = if (device != null) {
+                    // Skip rediscovery and backoff. A GATT link rules out power-off; normal V12 verification follows.
+                    graph.ble.connect(device)
+                    awaitPowerOffProbe(graph.ble.state)
+                } else {
+                    delay(POWER_OFF_PROBE_MS)
+                    false
+                }
+                if (!recovered) graph.ble.markPoweredOff()
+            } finally {
+                checkingPowerOff = false
+                reconnectingState.value = false
+                attemptState.value = 0
+            }
+        }
+    }
+
     private fun onLinkFailed() {
         val bg = graph.prefs.background.value
         val device = graph.saved.value?.takeIf { it.address == requestedAddress } ?: run {
@@ -248,3 +280,9 @@ class WheelMonitor(private val graph: IonGraph) {
         if (requestedAddress != null && requestedAddress != saved) graph.companionWheel.pruneAssociations(saved)
     }
 }
+
+private const val POWER_OFF_PROBE_MS = 1_000L
+
+internal suspend fun awaitPowerOffProbe(state: StateFlow<WheelState>): Boolean = withTimeoutOrNull(POWER_OFF_PROBE_MS) {
+    state.first { it.phase == Phase.DISCOVERING || it.phase == Phase.IDENTIFYING || it.phase == Phase.CONNECTED }
+} != null

@@ -92,7 +92,7 @@ object IonNotifications {
             connected -> context.getString(R.string.live_connected)
             retrying -> context.getString(R.string.live_title_reconnecting)
             else -> context.getString(when (s.phase) {
-                Phase.OFFLINE -> R.string.live_disconnected
+                Phase.OFFLINE -> if (s.powerOff == PowerOffStatus.OFF) R.string.ble_powered_off else R.string.live_disconnected
                 Phase.SCANNING -> R.string.ble_scanning
                 Phase.CONNECTING -> R.string.live_title_connecting
                 Phase.DISCOVERING -> R.string.ble_discovering

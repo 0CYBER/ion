@@ -80,7 +80,9 @@ class VelaViewModel(app: Application) : AndroidViewModel(app) {
     fun autoConnect() {
         val saved=graph.saved.value ?: return
         if(!graph.prefs.background.value.connectOnLaunch || !graph.ble.hasPermissions()) return
-        if(graph.ble.state.value.phase == Phase.OFFLINE && !graph.monitor.reconnecting.value) graph.monitor.userConnect(saved)
+        val state = graph.ble.state.value
+        if (state.phase == Phase.OFFLINE && state.powerOff != PowerOffStatus.OFF && !graph.monitor.reconnecting.value)
+            graph.monitor.userConnect(saved)
     }
     /** Called when the activity leaves the screen: the link stays only if background mode is on. */
     fun onBackground() {

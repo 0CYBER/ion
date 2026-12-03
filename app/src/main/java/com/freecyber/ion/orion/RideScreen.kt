@@ -45,6 +45,9 @@ import kotlin.math.roundToInt
         }
         if(t==null) item(key="start",contentType="instrument") {Box(Modifier.fillMaxWidth().animateItem()) {StartRideCard(ui,connect)}}
         if(ui.reconnecting) item(key="reconnecting",contentType="banner") {Box(Modifier.fillMaxWidth().animateItem()) {Banner(stringResource(R.string.live_title_reconnecting),Icons.Rounded.Autorenew,warning=true)}}
+        else if(ui.wheel.powerOff==PowerOffStatus.OFF) item(key="powered-off",contentType="banner") {
+            Box(Modifier.fillMaxWidth().animateItem()) {Banner(stringResource(R.string.ble_powered_off))}
+        }
         else if(ui.wheel.phase==Phase.ERROR) item(key="error",contentType="banner") {Box(Modifier.fillMaxWidth().animateItem()) {Banner(ui.wheel.message,error=true)}}
         ui.wheel.writeMessage?.let {message -> item(key="write-error",contentType="banner") {Box(Modifier.fillMaxWidth().animateItem()) {Banner(message,Icons.Rounded.ErrorOutline,error=true)}}}
         if(t?.firmwareUpdate==true) item(key="firmware",contentType="banner") {Box(Modifier.fillMaxWidth().animateItem()) {Banner(stringResource(R.string.firmware_busy),Icons.Rounded.Lock,warning=true)}}

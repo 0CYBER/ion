@@ -48,6 +48,7 @@
     <string name="ble_request_rejected">BLE-запрос отклонён</string>
     <string name="ble_model_changed">Модель изменилась. Связь остановлена.</string>
     <string name="ble_offline">Колесо не подключено</string>
+    <string name="ble_powered_off">Колесо выключено</string>
     <string name="ble_write_interrupted">Связь прервалась во время записи</string>
     <string name="ble_scan_failed">Не удалось начать поиск (%1$d). Попробуй ещё раз.</string>
     <string name="ble_link_dropped">Связь прервана%1$s. Данные больше не обновляются.</string>

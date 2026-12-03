@@ -48,6 +48,7 @@
     <string name="ble_request_rejected">BLE request rejected</string>
     <string name="ble_model_changed">The model changed. Connection stopped.</string>
     <string name="ble_offline">Wheel not connected</string>
+    <string name="ble_powered_off">Wheel powered off</string>
     <string name="ble_write_interrupted">The link dropped during a write</string>
     <string name="ble_scan_failed">Could not start scanning (%1$d). Try again.</string>
     <string name="ble_link_dropped">Connection lost%1$s. Data is no longer updating.</string>

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 enum class Phase { OFFLINE, SCANNING, CONNECTING, DISCOVERING, IDENTIFYING, CONNECTED, ERROR }
+enum class PowerOffStatus { NONE, SUSPECTED, OFF }
 /** One telemetry timeout must not exceed the UI freshness window: ask+delay stays under FRESH_WINDOW_MS. */
 internal object Timing {
     const val TELEMETRY_ASK_MS = 1200L
@@ -70,6 +71,7 @@ data class WheelState(
     val storedLights: List<LightEffects.Stored>? = null,
     /** The wheel's password type ([WheelPassword.OFF] or [WheelPassword.PIN]); null until read. */
     val passwordType: Int? = null,
+    val powerOff: PowerOffStatus = PowerOffStatus.NONE,
 ) {
     val verifiedV12 get() = model?.isSupported == true
 }
@@ -84,6 +86,7 @@ class BleController(private val context: Context, private val scope: CoroutineSc
     private fun str(id: Int, vararg args: Any): String = context.getString(id, *args)
     private val mutable = MutableStateFlow(WheelState(message = context.getString(R.string.ble_offline)))
     val state = mutable.asStateFlow()
+    private val powerOffTail = PowerOffTail()
     private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var awaitingWrite = false
@@ -232,7 +235,7 @@ class BleController(private val context: Context, private val scope: CoroutineSc
                 // A single non-success status on a live link (e.g. transient 133/8/19) is not a disconnect:
                 // only STATE_DISCONNECTED ends the session. Setup-time failures still fail via waitEvent.
                 if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    error(str(R.string.ble_link_dropped, if (status != 0) " (GATT $status)" else ""))
+                    error(str(R.string.ble_link_dropped, if (status != 0) " (GATT $status)" else ""), linkDropped = true)
                 } else if (status != BluetoothGatt.GATT_SUCCESS) {
                     mutable.update { it.copy(message = str(R.string.ble_gatt_warning, status)) }
                 } else if (newState == BluetoothProfile.STATE_CONNECTED) events.trySend(Event("connected", status))
@@ -286,6 +289,8 @@ class BleController(private val context: Context, private val scope: CoroutineSc
                         // Debounce the firmware-update bit: one noisy packet must not lock the controls.
                         val streak = if(parsed.firmwareUpdate) mutable.value.firmwareUpdateStreak+1 else 0
                         val t = parsed.copy(firmwareUpdate = streak >= 2)
+                        val now = SystemClock.elapsedRealtime()
+                        powerOffTail.sample(t.voltage, t.speed, now)
                         mutable.update { s ->
                             // Stillness: a balancing wheel micro-moves, so the threshold is 0.5 km/h and a
                             // single speed spike must not reset the counter (2 consecutive movers do).
@@ -293,11 +298,11 @@ class BleController(private val context: Context, private val scope: CoroutineSc
                             val movingStreak = if(moving) s.movingStreak+1 else 0
                             val stationary = if(movingStreak >= 2) 0 else (s.stationaryPackets+1).coerceAtMost(100)
                             s.copy(telemetry = t,
-                        phase = Phase.CONNECTED, message = str(R.string.ble_live), lastPacketAt = SystemClock.elapsedRealtime(), packets = s.packets + 1,
+                        phase = Phase.CONNECTED, message = str(R.string.ble_live), lastPacketAt = now, packets = s.packets + 1,
                         firmwareUpdateStreak = streak,
                         movingStreak = movingStreak,
                         stationaryPackets = if(!t.firmwareUpdate) stationary else 0) }
-                        telemetrySink?.invoke(t, SystemClock.elapsedRealtime()) }
+                        telemetrySink?.invoke(t, now) }
                     V12Protocol.settings(f)?.let { v -> mutable.update { it.copy(settings = v, settingsAt = SystemClock.elapsedRealtime()) } }
                 }
                 responses.trySend(f)
@@ -427,7 +432,7 @@ class BleController(private val context: Context, private val scope: CoroutineSc
                     } catch (_: TimeoutCancellationException) {
                         record(V12Protocol.Read.TELEMETRY,status=str(R.string.ble_timeout_status))
                         missed++
-                        if (missed >= 3) throw LinkFailure(str(R.string.ble_no_telemetry))
+                        if (missed >= 3) throw LinkFailure(str(R.string.ble_no_telemetry), linkDropped = true)
                     }
                     val job = work.tryReceive().getOrNull()
                     if(job != null) {
@@ -538,7 +543,7 @@ class BleController(private val context: Context, private val scope: CoroutineSc
             } catch (_: TimeoutCancellationException) { error(str(R.string.ble_timeout)) }
             catch (e: CancellationException) { throw e }
             catch (_: SecurityException) { error(str(R.string.ble_permission_revoked)) }
-            catch (e: LinkFailure) { error(e.message ?: str(R.string.ble_connect_failed)) }
+            catch (e: LinkFailure) { error(e.message ?: str(R.string.ble_connect_failed), e.linkDropped) }
             catch (_: Exception) { error(str(R.string.ble_connect_failed)) }
             finally {
                 runCatching { owned?.disconnect(); owned?.close() }
@@ -746,20 +751,33 @@ class BleController(private val context: Context, private val scope: CoroutineSc
             f
         } catch(_: TimeoutCancellationException) { record(read,status=str(R.string.ble_timeout_status)); null }
     }
-    fun disconnect() {
+    fun disconnect() = goOffline(PowerOffStatus.NONE)
+
+    internal fun markPoweredOff() = goOffline(PowerOffStatus.OFF)
+
+    private fun goOffline(powerOff: PowerOffStatus) {
+        powerOffTail.reset()
         clearWork(); stopScan(); session?.cancel(); session = null
         val old = gatt; gatt = null
         runCatching { old?.disconnect(); old?.close() }
-        mutable.update { it.copy(phase = Phase.OFFLINE, message = str(R.string.ble_offline), model = null, telemetry = null, settings = null, lastPacketAt = null, packets = 0, settingsAt = null, records = emptyMap(), workPending = false, writeMessage = null, stationaryPackets = 0, lightTransfer = null, storedLights = null, passwordType = null) }
+        mutable.update { it.copy(phase = Phase.OFFLINE, powerOff = powerOff,
+            message = str(if (powerOff == PowerOffStatus.OFF) R.string.ble_powered_off else R.string.ble_offline),
+            model = null, telemetry = null, settings = null, lastPacketAt = null, packets = 0, settingsAt = null, records = emptyMap(), workPending = false, writeMessage = null, stationaryPackets = 0, lightTransfer = null, storedLights = null, passwordType = null) }
     }
     /** A connection failure whose message is already localized for the rider. */
-    private class LinkFailure(message: String) : Exception(message)
+    private class LinkFailure(message: String, val linkDropped: Boolean = false) : Exception(message)
 
-    private fun error(text: String) {
+    private fun error(text: String, linkDropped: Boolean = false) {
+        val s = mutable.value
+        val suspected = linkDropped && s.phase == Phase.CONNECTED && s.verifiedV12 &&
+            powerOffTail.isRecent(SystemClock.elapsedRealtime()) && runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        powerOffTail.reset()
         clearWork(); stopScan(); session?.cancel(); session = null
         val old = gatt; gatt = null
         runCatching { old?.disconnect(); old?.close() }
-        mutable.update { it.copy(phase = Phase.ERROR, message = text, model = null, workPending = false, stationaryPackets = 0, writeMessage=if(it.workPending && it.writeMessage!=null) str(R.string.ble_write_interrupted) else it.writeMessage) }
+        mutable.update { it.copy(phase = Phase.ERROR, message = text, model = null, workPending = false,
+            powerOff = if (suspected) PowerOffStatus.SUSPECTED else PowerOffStatus.NONE,
+            stationaryPackets = 0, writeMessage=if(it.workPending && it.writeMessage!=null) str(R.string.ble_write_interrupted) else it.writeMessage) }
     }
     fun onBackground() { if (mutable.value.phase !in listOf(Phase.OFFLINE, Phase.ERROR)) disconnect() }
 }

@@ -57,6 +57,15 @@ class NotificationTest {
         assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
     }
 
+    @Test fun poweredOffCardHasNoRetryOrDisconnectAction() {
+        val ui = Samples.live()
+        val off = WheelState(powerOff = PowerOffStatus.OFF)
+        val n = IonNotifications.live(context, off, ui.trip, reconnecting = false, attempt = 0)
+        assertEquals("Колесо выключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertNull(n.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertTrue(n.actions.isNullOrEmpty())
+    }
+
     @Test fun reconnectingCardHasNoLiveExtras() {
         val ui = Samples.live()
         val n = IonNotifications.live(context, ui.wheel.copy(phase = Phase.CONNECTING), ui.trip, reconnecting = true, attempt = 2)
