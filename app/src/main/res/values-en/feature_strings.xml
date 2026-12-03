@@ -142,7 +142,7 @@
     <string name="live_bar_speed">Speed (up to the model maximum)</string>
     <string name="live_option_off">Off</string>
     <string name="live_chip_requires_android">Requires Android 16 or newer</string>
-    <string name="live_chip_system_hint">Android decides whether to show the chip. Some systems, including ColorOS, may not show it even when enabled. The regular notification still works.</string>
+    <string name="live_chip_system_settings">System permission</string>
     <string name="live_high_beam_on">Turn on high beam</string>
     <string name="live_high_beam_off">Turn off high beam</string>
     <string name="live_pwm">PWM %1$d%%</string>

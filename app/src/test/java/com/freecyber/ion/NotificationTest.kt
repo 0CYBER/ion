@@ -5,6 +5,7 @@ import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -30,14 +31,39 @@ class NotificationTest {
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
         assertTrue(title, title.contains("23,4"))
         assertTrue(NotificationCompat.isRequestPromotedOngoing(n))
-        // Android 16 promotes only plain ongoing cards: titled, not colorized, no custom views or exotic styles.
-        // (hasPromotableCharacteristics() itself needs a real API 36 runtime.)
+        // API 35 stays plain. Actual API 36 promotion eligibility is checked in the next test.
         assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
         assertNull(n.contentView); assertNull(n.bigContentView)
         assertNull(n.extras.getString(Notification.EXTRA_TEMPLATE))
         assertEquals("23 км/ч", NotificationCompat.getShortCriticalText(n))
         assertEquals(2, n.actions.size)
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
+    }
+
+    @Config(sdk = [36])
+    @Test fun android16LiveCardsMeetActualPromotionRequirements() {
+        val ui = Samples.live()
+        for (bar in LiveBar.entries) for (chip in LiveChip.entries.filter { it != LiveChip.OFF }) {
+            val n = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, LiveCardConfig(bar = bar, chip = chip))
+            assertTrue("bar=$bar chip=$chip", n.hasPromotableCharacteristics())
+            assertTrue(NotificationCompat.isRequestPromotedOngoing(n))
+        }
+    }
+
+    @Config(sdk = [36])
+    @Test fun android16ChipOffDoesNotEnablePromotionOrColorization() {
+        val ui = Samples.live()
+        val n = IonNotifications.live(context, ui.wheel, ui.trip, false, 0, LiveCardConfig(chip = LiveChip.OFF))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(n))
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
+    }
+
+    @Config(sdk = [36])
+    @Test fun opensSystemPromotionPermissionForIon() {
+        IonNotifications.openChipSettings(context)
+        val intent = shadowOf(context).nextStartedActivity
+        assertEquals(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS, intent.action)
+        assertEquals(context.packageName, intent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
     }
 
     @Test fun chargingWheelTitleShowsChargeInsteadOfZeroSpeed() {

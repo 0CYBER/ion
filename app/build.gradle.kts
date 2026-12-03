@@ -20,12 +20,14 @@ val ionVersionCode: Int = providers.gradleProperty("ionVersionCode").orNull?.toI
  * Robolectric's own downloader fetches its Android framework jar from Maven Central on every CI run, without
  * retries, and Central rate-limits GitHub runners (HTTP 429 failed every Robolectric test). Gradle resolves the
  * same jar instead, with its retries and dependency cache, and the tests run Robolectric in offline mode.
- * Keep the version in step with the Robolectric release when it is upgraded (SDK 35 is the only one used).
+ * Keep both SDK 35 and 36 runtimes in step with the Robolectric release.
  */
 val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntime36: Configuration by configurations.creating { isTransitive = false }
 val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
 val robolectricJars = tasks.register<Copy>("robolectricJars") {
     from(robolectricRuntime)
+    from(robolectricRuntime36)
     into(robolectricJarsDir)
 }
 
@@ -79,6 +81,8 @@ android {
             it.dependsOn(robolectricJars)
             it.systemProperty("robolectric.offline", "true")
             it.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
+            // API 36 uses FileDescriptor internals through Robolectric's SharedSecrets interceptor.
+            it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
             it.maxHeapSize = "1g"
             if (providers.gradleProperty("skipScreenshots").isPresent) {
                 it.filter { excludeTestsMatching("com.freecyber.ion.ScreenshotTest") }
@@ -91,6 +95,7 @@ android {
 }
 dependencies {
     robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+    robolectricRuntime36("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-compose:1.12.4")

@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -61,9 +62,13 @@ internal fun LazyListScope.liveCardOptions(
         val available = Build.VERSION.SDK_INT >= 36
         val summary = if (available) config.chip.label else R.string.live_chip_requires_android
         expand(Icons.Rounded.NotificationsActive, stringResource(R.string.live_setting_chip), stringResource(summary)) {
-            Text(stringResource(if (available) R.string.live_chip_system_hint else R.string.live_chip_requires_android),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (available) LiveChoices(LiveChip.entries, config.chip, { it.label }) { onChange(config.copy(chip = it)) }
+            if (available) {
+                LiveChoices(LiveChip.entries, config.chip, { it.label }) { onChange(config.copy(chip = it)) }
+                val context = LocalContext.current
+                TextButton(onClick = { IonNotifications.openChipSettings(context) }) {
+                    Text(stringResource(R.string.live_chip_system_settings))
+                }
+            }
         }
     }
     item(key = "live-reset", contentType = "button") {

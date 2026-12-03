@@ -142,7 +142,7 @@
     <string name="live_bar_speed">Скорость (до максимума модели)</string>
     <string name="live_option_off">Выкл.</string>
     <string name="live_chip_requires_android">Нужен Android 16 или новее</string>
-    <string name="live_chip_system_hint">Чип показывает сама система. На некоторых прошивках, включая ColorOS, он может не появиться даже при включённой настройке. Обычное уведомление продолжит работать.</string>
+    <string name="live_chip_system_settings">Разрешение в системе</string>
     <string name="live_high_beam_on">Включить дальний свет</string>
     <string name="live_high_beam_off">Выключить дальний свет</string>
     <string name="live_pwm">PWM %1$d%%</string>

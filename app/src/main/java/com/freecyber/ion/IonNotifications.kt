@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import kotlin.math.abs
@@ -49,6 +50,17 @@ object IonNotifications {
     fun canPostLive(context: Context): Boolean = canPost(context) &&
         context.getSystemService(NotificationManager::class.java)
             ?.getNotificationChannel(CHANNEL_LIVE)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    internal fun openChipSettings(context: Context) {
+        val actions = if (Build.VERSION.SDK_INT >= 36) listOf(
+            Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS, Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        ) else listOf(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        for (action in actions) {
+            val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return
+        }
+    }
 
     internal fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(context, 0,
         Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -168,7 +180,14 @@ object IonNotifications {
                 LiveAction.OFF -> Unit
             }
         }
-        return b.build()
+        val notification = b.build()
+        if (Build.VERSION.SDK_INT >= 36 && NotificationCompat.isRequestPromotedOngoing(notification) &&
+            !notification.hasPromotableCharacteristics()) {
+            // Original API 36 requires colorized; newer releases forbid it. Ask the platform, not the brand.
+            val colorized = b.setColorized(true).build()
+            if (colorized.hasPromotableCharacteristics()) return colorized
+        }
+        return notification
     }
 
     private fun speedChip(context: Context, speed: Double): String =
