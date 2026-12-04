@@ -39,11 +39,14 @@ import androidx.compose.ui.unit.dp
                                 Text(stringResource(R.string.wheel_address,device.address.takeLast(8)),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        Button(onClick={if(ui.connected) actions.disconnect() else actions.connect(device)},enabled=!ui.busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+                        Button(onClick={if(ui.connected) actions.disconnect() else actions.connect(device)},enabled=!ui.busy,
+                            modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp)) {
                             Icon(if(ui.connected) Icons.Rounded.LinkOff else Icons.Rounded.BluetoothConnected,null,Modifier.size(22.dp))
-                            Spacer(Modifier.width(10.dp));Text(stringResource(if(ui.connected) R.string.disconnect else R.string.connect))
+                            Spacer(Modifier.width(8.dp));Text(stringResource(if(ui.connected) R.string.disconnect else R.string.connect),maxLines=1,softWrap=false)
                         }
-                        TextButton(onClick=forget,enabled=!ui.busy,modifier=Modifier.align(Alignment.CenterHorizontally)) {Text(stringResource(R.string.forget_wheel))}
+                        TextButton(onClick=forget,enabled=!ui.busy,modifier=Modifier.align(Alignment.CenterHorizontally).heightIn(min=48.dp)) {
+                            Text(stringResource(R.string.forget_wheel),maxLines=1,softWrap=false)
+                        }
                     }
                 }
             }

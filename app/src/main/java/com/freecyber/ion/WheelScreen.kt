@@ -81,15 +81,17 @@ import androidx.compose.ui.unit.dp
                     Text(stringResource(R.string.wheel_address,device.address.takeLast(8)),style=MaterialTheme.typography.bodyMedium,color=fg.copy(alpha=.74f))
                 }
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Button(onClick={if(ui.connected) actions.disconnect() else actions.connect(device)},enabled=!ui.busy,shapes=ButtonDefaults.shapes(),
-                    modifier=Modifier.weight(1f).heightIn(min=56.dp),contentPadding=ButtonDefaults.MediumContentPadding) {
-                    Icon(if(ui.connected) Icons.Rounded.LinkOff else Icons.Rounded.BluetoothConnected,null,Modifier.size(ButtonDefaults.MediumIconSize))
-                    Spacer(Modifier.width(ButtonDefaults.MediumIconSpacing))
-                    Text(stringResource(if(ui.connected) R.string.disconnect else R.string.connect),style=MaterialTheme.typography.titleMedium)
+                    modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp)) {
+                    Icon(if(ui.connected) Icons.Rounded.LinkOff else Icons.Rounded.BluetoothConnected,null,Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if(ui.connected) R.string.disconnect else R.string.connect),style=MaterialTheme.typography.titleMedium,
+                        maxLines=1,softWrap=false)
                 }
-                OutlinedButton(onClick=forget,enabled=!ui.busy,shapes=ButtonDefaults.shapes(),modifier=Modifier.heightIn(min=56.dp),
-                    contentPadding=ButtonDefaults.MediumContentPadding) {Text(stringResource(R.string.forget_wheel),style=MaterialTheme.typography.titleMedium)}
+                TextButton(onClick=forget,enabled=!ui.busy,shapes=ButtonDefaults.shapes(),modifier=Modifier.heightIn(min=48.dp)) {
+                    Text(stringResource(R.string.forget_wheel),maxLines=1,softWrap=false)
+                }
             }
         }
     }
