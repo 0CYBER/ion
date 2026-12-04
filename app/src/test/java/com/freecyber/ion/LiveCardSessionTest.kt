@@ -71,6 +71,46 @@ class LiveCardSessionTest {
         assertTrue(NotificationCompat.isRequestPromotedOngoing(build(next)))
     }
 
+    @Config(sdk = [36])
+    @Test fun systemDemotionWithoutDeleteCallbackSurvivesTelemetryAndRetries() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        // Observe an actual grant before interpreting a missing flag as demotion.
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        posted!!.flags = posted!!.flags and Notification.FLAG_PROMOTED_ONGOING.inv()
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session)))
+        val retry = ui.wheel.copy(phase = Phase.CONNECTING)
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, state = retry)))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session)))
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session, LiveCardConfig(chip = LiveChip.PWM))))
+    }
+
+    @Config(sdk = [36])
+    @Test fun pendingGrantAndOtherSessionsAreNotMistakenForDemotion() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session)
+        repeat(3) { assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session))) }
+        posted!!.flags = posted!!.flags or Notification.FLAG_PROMOTED_ONGOING
+        build(session)
+        // A missing active card or one from a different session does not prove a user demotion.
+        posted = null
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+        posted = build(LiveCardSession(context))
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+    }
+
+    @Config(sdk = [36])
+    @Test fun reconnectAfterOurOwnNonPromotedCardDoesNotLookLikeSystemDemotion() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        build(session)
+        posted = build(session, state = ui.wheel.copy(phase = Phase.CONNECTING))
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+    }
+
     @Test fun lateDismissalDoesNotPromoteOrReviveAnEndedService() {
         val oldIntent = dismissal(build(LiveCardSession(context)))
         val controller = Robolectric.buildService(WheelService::class.java).create()

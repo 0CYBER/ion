@@ -31,7 +31,7 @@ class LiveChipTest {
         val ui = sample
         val wheel = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(
             voltage = 84.2, current = -20.0, pwm = -72.6, motorTemp = 65, mosTemp = 48, rangeKm = 31.7))
-        val expected = mapOf(LiveChip.PWM to "73%PWM", LiveChip.POWER to "-1,7кВт",
+        val expected = mapOf(LiveChip.PWM to "73%", LiveChip.POWER to "-1,7кВт",
             LiveChip.VOLTAGE to "84,2В", LiveChip.MOTOR_TEMP to "65°C", LiveChip.MOS_TEMP to "48°C",
             LiveChip.TRIP_DISTANCE to "12,3км", LiveChip.RANGE to "32км")
         for ((metric, value) in expected) {
@@ -46,8 +46,8 @@ class LiveChipTest {
         val config = LiveCardConfig(chipMoving = LiveChip.PWM, chipStopped = LiveChip.VOLTAGE)
         fun wheel(speed: Double) = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(speed = speed, pwm = 70.0, voltage = 84.2))
         assertEquals("84,2В", text(config, wheel(0.9)))
-        assertEquals("70%PWM", text(config, wheel(1.0)))
-        assertEquals("70%PWM", text(config, wheel(-1.0)))
+        assertEquals("70%", text(config, wheel(1.0)))
+        assertEquals("70%", text(config, wheel(-1.0)))
         assertNull(text(config.copy(chipStopped = LiveChip.OFF), wheel(0.0)))
         assertEquals(LiveChip.SPEED, LiveCardConfig(chipMoving = LiveChip.AUTO).chipAt(5.0))
         assertEquals(LiveChip.BATTERY, LiveCardConfig(chipStopped = LiveChip.AUTO).chipAt(Double.NaN))

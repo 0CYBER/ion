@@ -5,6 +5,9 @@ import android.app.NotificationManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,6 +39,7 @@ class ChipPermissionShadow : ShadowNotificationManager() {
 class LiveChipOptionsTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private var config by mutableStateOf(LiveCardConfig())
+    private var liveEnabled by mutableStateOf(true)
 
     @Before fun reset() { ChipPermissionShadow.allowed = false }
 
@@ -43,11 +47,13 @@ class LiveChipOptionsTest {
         rule.setContent {
             val content: @Composable () -> Unit = {
                 LazyColumn(Modifier.fillMaxSize().testTag("chip-list")) {
-                    liveCardOptions(config, { config = it }, header = { Text(it) },
-                        expand = { icon, title, summary, children ->
-                            if (orion) com.freecyber.ion.orion.ExpandRow(icon, title, summary, children)
-                            else ExpandRow(icon, title, summary, children)
-                        }, switchRow = { _, _, _, _ -> })
+                    if (liveEnabled) {
+                        liveCardOptions(config, { config = it }, header = { Text(it) },
+                            expand = { icon, title, summary, children ->
+                                if (orion) com.freecyber.ion.orion.ExpandRow(icon, title, summary, children)
+                                else ExpandRow(icon, title, summary, children)
+                            }, switchRow = { _, _, _, _ -> })
+                    }
                 }
             }
             if (orion) com.freecyber.ion.orion.IonTheme(false) { content() } else IonTheme(false) { content() }
@@ -84,4 +90,52 @@ class LiveChipOptionsTest {
 
     @Test fun materialAutoModeCanBeConfigured() = chooseMovingPwm(false)
     @Test fun orionAutoModeCanBeConfigured() = chooseMovingPwm(true)
+
+    private fun toggleLiveOptions(orion: Boolean) {
+        show(orion)
+        val heading = rule.activity.getString(R.string.live_settings_title)
+        rule.onNodeWithText(heading).assertIsDisplayed()
+        rule.runOnIdle { liveEnabled = false }
+        rule.waitForIdle() // Includes the keyed lazy rows' exit animations.
+        rule.onNodeWithText(heading).assertDoesNotExist()
+        rule.runOnIdle { liveEnabled = true }
+        rule.waitForIdle()
+        rule.onNodeWithText(heading).assertIsDisplayed()
+    }
+
+    @Test fun materialLiveOptionsCanHideAndReappear() = toggleLiveOptions(false)
+    @Test fun orionLiveOptionsCanHideAndReappear() = toggleLiveOptions(true)
+
+    private fun chooseStoppedTemperature(orion: Boolean) {
+        ChipPermissionShadow.allowed = true
+        show(orion)
+        val title = rule.activity.getString(R.string.live_chip_stopped)
+        rule.onNodeWithTag("chip-list").performScrollToNode(hasText(title))
+        rule.onNodeWithText(title).performClick()
+        val temperature = rule.activity.getString(R.string.live_chip_mos_temperature)
+        rule.onNodeWithTag("chip-list").performScrollToNode(hasText(temperature))
+        rule.onNodeWithText(temperature).performClick()
+        rule.runOnIdle {
+            assertEquals(LiveChip.MOS_TEMP, config.chipStopped)
+            assertEquals(LiveCardConfig().chipMoving, config.chipMoving)
+        }
+    }
+
+    @Test fun materialStoppedChipCanUseDistinctTemperatureLabel() = chooseStoppedTemperature(false)
+    @Test fun orionStoppedChipCanUseDistinctTemperatureLabel() = chooseStoppedTemperature(true)
+
+    @Test fun notificationChoicesUseMetricAndActionIcons() {
+        assertEquals(Icons.Rounded.Equalizer, LiveBar.PWM.icon)
+        assertEquals(Icons.Rounded.Speed, LiveBar.SPEED.icon)
+        assertEquals(Icons.Rounded.Autorenew, LiveChip.AUTO.icon)
+        assertEquals(Icons.Rounded.Thermostat, LiveChip.MOTOR_TEMP.icon)
+        assertEquals(Icons.Rounded.Memory, LiveChip.MOS_TEMP.icon)
+        assertEquals(Icons.Rounded.Lightbulb, LiveAction.LOW_BEAM.icon)
+        assertEquals(Icons.Rounded.Highlight, LiveAction.HIGH_BEAM.icon)
+        assertEquals(Icons.Rounded.LinkOff, LiveAction.DISCONNECT.icon)
+        assertEquals(Icons.AutoMirrored.Rounded.OpenInNew, LiveAction.OPEN_APP.icon)
+        assertEquals(LiveBar.entries.size, LiveBar.entries.map { it.icon.name }.distinct().size)
+        assertEquals(LiveChip.entries.size, LiveChip.entries.map { it.icon.name }.distinct().size)
+        assertEquals(LiveAction.entries.size, LiveAction.entries.map { it.icon.name }.distinct().size)
+    }
 }

@@ -121,12 +121,12 @@ internal object EditorSample {
                 androidx.compose.animation.AnimatedVisibility(bg.autoReconnect) {
                     ReconnectAttempts(bg.reconnectAttempts) {actions.setBackground(bg.copy(reconnectAttempts=it))}
                 }
-                SwitchRow(Icons.Rounded.Notifications,stringResource(R.string.bg_live),bg.liveNotification,stringResource(R.string.bg_live_hint),true) {
-                    actions.setBackground(bg.copy(liveNotification=it))}
                 SwitchRow(Icons.Rounded.LightMode,stringResource(R.string.bg_screen_on),bg.keepScreenOn,stringResource(R.string.bg_screen_on_hint),true) {
                     actions.setBackground(bg.copy(keepScreenOn=it))}
                 SwitchRow(Icons.Rounded.LocationOn,stringResource(R.string.bg_gps),bg.gpsTrack,stringResource(R.string.bg_gps_hint),true) {
                     actions.setBackground(bg.copy(gpsTrack=it))}
+                SwitchRow(Icons.Rounded.Notifications,stringResource(R.string.bg_live),bg.liveNotification,stringResource(R.string.bg_live_hint),true) {
+                    actions.setBackground(bg.copy(liveNotification=it))}
             }
         }
         if (bg.liveNotification) {
