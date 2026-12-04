@@ -24,6 +24,7 @@ class WheelService : Service() {
         const val ACTION_DISCONNECT = "com.freecyber.ion.action.DISCONNECT"
         const val ACTION_TOGGLE_LIGHT = "com.freecyber.ion.action.TOGGLE_LIGHT"
         const val ACTION_TOGGLE_HIGH_BEAM = "com.freecyber.ion.action.TOGGLE_HIGH_BEAM"
+        const val ACTION_DISMISS_LIVE = "com.freecyber.ion.action.DISMISS_LIVE"
         /** Minimum spacing of live-card refreshes; Android throttles faster updates anyway. */
         const val UPDATE_INTERVAL_MS = 1_000L
         /** Grace period before the service stops once the link is idle, so a quick reconnect keeps the card. */
@@ -57,12 +58,18 @@ class WheelService : Service() {
     private var observer: Job? = null
     private var idleStop: Job? = null
     private var foregroundId: Int? = null
+    private val liveCardSession by lazy { LiveCardSession(this) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() { super.onCreate(); running = true }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DISMISS_LIVE) {
+            // A late PendingIntent must neither revive an ended session nor hide a new one.
+            if (observer == null) { stopSelf(startId); return START_NOT_STICKY }
+            if (!liveCardSession.dismiss(intent)) return START_NOT_STICKY
+        }
         val graph = ionGraph
         if (!graph.companionWheel.usesForegroundService()) {
             dispatch(graph, intent?.action)
@@ -82,7 +89,7 @@ class WheelService : Service() {
         val background = graph.prefs.background.value
         val id = notificationId(graph, background)
         val notification = if (id == IonNotifications.LIVE_ID) {
-            IonNotifications.live(this, graph.ble.state.value, graph.trips.stats.value,
+            liveCardSession.build(graph.ble.state.value, graph.trips.stats.value,
                 graph.monitor.reconnecting.value, graph.monitor.attempt.value, background.liveCard)
         } else {
             IonNotifications.gpsRecording(this, graph.track.status.value)
@@ -149,7 +156,7 @@ class WheelService : Service() {
 
     private fun refresh(snap: Snapshot) {
         if (!IonNotifications.canPostLive(this)) return
-        val n = IonNotifications.live(this, snap.state, snap.trip, snap.retry.active, snap.retry.attempt, snap.background.liveCard)
+        val n = liveCardSession.build(snap.state, snap.trip, snap.retry.active, snap.retry.attempt, snap.background.liveCard)
         try { NotificationManagerCompat.from(this).notify(IonNotifications.LIVE_ID, n) } catch (_: SecurityException) { }
     }
 

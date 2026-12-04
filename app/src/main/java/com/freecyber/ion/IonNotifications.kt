@@ -147,7 +147,9 @@ object IonNotifications {
         val b = NotificationCompat.Builder(context, CHANNEL_LIVE)
             .setSmallIcon(R.drawable.ic_stat_ion)
             .setContentTitle(title).setContentText(text)
-            .setOngoing(true).setOnlyAlertOnce(true)
+            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            // These are current measurements, not new timed events on every telemetry packet.
+            .setWhen(0L).setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

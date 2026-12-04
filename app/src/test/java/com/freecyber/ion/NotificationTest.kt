@@ -66,6 +66,29 @@ class NotificationTest {
         assertEquals(context.packageName, intent.getStringExtra(Settings.EXTRA_APP_PACKAGE))
     }
 
+    @Test fun liveUpdatesDoNotLookLikeNewAlertEvents() {
+        val ui = Samples.live()
+        val first = IonNotifications.live(context, ui.wheel, ui.trip, false, 0)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        val second = IonNotifications.live(context, ui.wheel, ui.trip.copy(distanceKm = 15.0), false, 0)
+        assertEquals("Telemetry updates must keep the same notification time", first.`when`, second.`when`)
+        assertFalse(second.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+        assertTrue(second.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    @Config(application = IonApplication::class)
+    @Test fun serviceLiveCardTracksUserDismissal() {
+        val graph = context.ionGraph
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        graph.prefs.setBackground(graph.prefs.background.value.copy(liveNotification = true))
+        val controller = Robolectric.buildService(WheelService::class.java).create()
+        try {
+            val service = controller.get()
+            service.onStartCommand(Intent(context, WheelService::class.java).setAction(WheelService.ACTION_START), 0, 1)
+            assertNotNull(shadowOf(service).lastForegroundNotification.deleteIntent)
+        } finally { controller.destroy() }
+    }
+
     @Test fun chargingWheelTitleShowsChargeInsteadOfZeroSpeed() {
         val ui = Samples.live()
         val charging = ui.wheel.copy(telemetry = ui.wheel.telemetry!!.copy(speed = 0.0, battery = 87.0, charging = true))
