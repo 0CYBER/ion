@@ -156,6 +156,9 @@ class WheelService : Service() {
 
     private fun refresh(snap: Snapshot) {
         if (!IonNotifications.canPostLive(this)) return
+        // ColorOS reopens a user-hidden capsule on every notify(), even with silent/onlyAlertOnce.
+        // Leave the existing capsule intact so its native reveal gesture still works.
+        if (liveCardSession.shouldDeferUpdate(snap.state, snap.background.liveCard)) return
         val n = liveCardSession.build(snap.state, snap.trip, snap.retry.active, snap.retry.attempt, snap.background.liveCard)
         try { NotificationManagerCompat.from(this).notify(IonNotifications.LIVE_ID, n) } catch (_: SecurityException) { }
     }

@@ -3,6 +3,7 @@ package com.freecyber.ion
 import android.app.Application
 import android.app.Notification
 import android.content.Intent
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -109,6 +110,80 @@ class LiveCardSessionTest {
         build(session)
         posted = build(session, state = ui.wheel.copy(phase = Phase.CONNECTING))
         assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+    }
+
+    private fun wheelAt(speed: Double): WheelState = ui.wheel.let { wheel ->
+        wheel.copy(telemetry = wheel.telemetry!!.copy(speed = speed))
+    }
+
+    private fun capsule(hidden: Boolean, key: String = notificationKey()): String =
+        """{"enable":${if (hidden) 1 else 0},"curState":1,"curList":["$key"]}"""
+
+    private fun notificationKey(): String {
+        val uid = context.applicationInfo.uid
+        return "${uid / 100_000}|${context.packageName}|${IonNotifications.LIVE_ID}|null|$uid"
+    }
+
+    @Config(sdk = [36])
+    @Test fun colorOsCollapsePausesPostsAndNativeRevealResumesWithoutDismissingChip() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
+        repeat(3) { assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig())) }
+        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(false))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+    }
+
+    @Config(sdk = [36])
+    @Test fun collapseNeverBlocksLinkStatusOrExplicitSettingsChanges() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
+        assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(phase = Phase.OFFLINE), LiveCardConfig()))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(phase = Phase.CONNECTING), LiveCardConfig()))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(telemetry = null), LiveCardConfig()))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig(chip = LiveChip.PWM)))
+        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig(bar = LiveBar.OFF)))
+    }
+
+    @Config(sdk = [36])
+    @Test fun invalidForeignOrOldCapsuleStateDoesNotFreezeNotifications() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session)
+        for (raw in listOf(null, "", "bad-json", "{}", capsule(false),
+            capsule(true, "0|other.app|1|null|12345"),
+            capsule(true).replace("\"curState\":1", "\"curState\":32"))) {
+            Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", raw)
+            assertFalse(raw, session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+        }
+        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
+        val newSession = LiveCardSession(context) { posted }
+        assertFalse(newSession.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+        build(newSession)
+        assertFalse(newSession.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+    }
+
+    @Config(sdk = [36])
+    @Test fun hiddenChipDefersOnlyStationaryTelemetryAndMovementKeepsPromotion() {
+        var posted: Notification? = null
+        val session = LiveCardSession(context) { posted }
+        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
+        for (speed in listOf(0.0, 0.99, -0.99)) {
+            assertTrue("Stationary: $speed", session.shouldDeferUpdate(wheelAt(speed), LiveCardConfig()))
+        }
+        for (speed in listOf(1.0, -1.0, 20.0, -20.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertFalse("Moving or invalid: $speed", session.shouldDeferUpdate(wheelAt(speed), LiveCardConfig()))
+        }
+        posted = build(session, state = wheelAt(10.0)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(posted))
+        // After another user collapse at rest, pausing remains available in the same session.
+        assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
     }
 
     @Test fun lateDismissalDoesNotPromoteOrReviveAnEndedService() {

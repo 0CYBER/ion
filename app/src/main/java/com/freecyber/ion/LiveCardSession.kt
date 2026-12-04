@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import java.util.UUID
+import kotlin.math.abs
 
 /** Owns user dismissal for one foreground-service session, independently of BLE reconnects. */
 internal class LiveCardSession(
@@ -26,6 +27,7 @@ internal class LiveCardSession(
     private var selection: Triple<LiveChip, LiveChip, LiveChip>? = null
     private var requestedPromotion = false
     private var observedPromotion = false
+    private var lastConfig: LiveCardConfig? = null
 
     fun dismiss(intent: Intent): Boolean {
         if (intent.action != WheelService.ACTION_DISMISS_LIVE || intent.data != identity) return false
@@ -46,10 +48,23 @@ internal class LiveCardSession(
         val effective = if (dismissed) config.copy(chip = LiveChip.OFF) else config
         return IonNotifications.live(context, state, trip, reconnecting, attempt, effective).apply {
             deleteIntent = dismissal
+            lastConfig = config
             requestedPromotion = NotificationCompat.isRequestPromotedOngoing(this)
             // A disconnected/off card is our own demotion, not a system/user dismissal.
             if (!requestedPromotion) observedPromotion = false
         }
+    }
+
+    fun shouldDeferUpdate(state: WheelState, config: LiveCardConfig): Boolean {
+        if (Build.VERSION.SDK_INT < 36 || dismissed || !requestedPromotion || config != lastConfig) return false
+        val telemetry = state.telemetry ?: return false
+        if (!state.verifiedV12 || state.phase != Phase.CONNECTED || config.chipAt(telemetry.speed) == LiveChip.OFF) return false
+        // A hidden capsule stays quiet only while stationary; moving telemetry takes priority.
+        if (!telemetry.speed.isFinite() || abs(telemetry.speed) >= TripRecorder.MOVING_KMH) return false
+        if (!ColorOsCapsule.isHidden(context)) return false
+        val active = try { activeCard() } catch (_: SecurityException) { null } ?: return false
+        // A persisted OEM key from another service session is not evidence that this card was hidden.
+        return active.deleteIntent == dismissal && active.flags and Notification.FLAG_PROMOTED_ONGOING != 0
     }
 
     private fun observePromotion() {
