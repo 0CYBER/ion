@@ -54,13 +54,17 @@ data class LiveCardConfig(
     val firstAction: LiveAction = LiveAction.LOW_BEAM,
     val secondAction: LiveAction = LiveAction.DISCONNECT,
     val chipMoving: LiveChip = LiveChip.SPEED,
-    val chipStopped: LiveChip = LiveChip.BATTERY,
+    /** Off by default: a Live Update belongs to the ride itself, not to a wheel standing still or charging. */
+    val chipStopped: LiveChip = LiveChip.OFF,
 ) {
     fun withItem(item: LiveCardItem, visible: Boolean) = copy(items = if (visible) items + item else items - item)
 
-    fun chipAt(speed: Double?): LiveChip {
+    /** Undebounced fallback for callers without a [LiveMotion] (previews, widgets). */
+    fun chipAt(speed: Double?): LiveChip =
+        chipFor(speed != null && speed.isFinite() && kotlin.math.abs(speed) >= TripRecorder.MOVING_KMH)
+
+    fun chipFor(moving: Boolean): LiveChip {
         if (chip != LiveChip.AUTO) return chip
-        val moving = speed != null && speed.isFinite() && kotlin.math.abs(speed) >= 1.0
         val selected = if (moving) chipMoving else chipStopped
         return selected.takeUnless { it == LiveChip.AUTO } ?: if (moving) LiveChip.SPEED else LiveChip.BATTERY
     }

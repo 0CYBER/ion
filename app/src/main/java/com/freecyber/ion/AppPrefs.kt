@@ -80,7 +80,9 @@ class AppPrefs(context: Context) {
                 chipMoving = LiveChip.entries.find { it != LiveChip.AUTO && it.name == prefs.getString("live_chip_moving", null) }
                     ?: LiveChip.SPEED,
                 chipStopped = LiveChip.entries.find { it != LiveChip.AUTO && it.name == prefs.getString("live_chip_stopped", null) }
-                    ?: LiveChip.BATTERY,
+                    // Cards saved before the stopped chip existed showed battery at rest in AUTO; keep that.
+                    ?: if (prefs.getString("live_card_chip", null) == LiveChip.AUTO.name) LiveChip.BATTERY
+                    else LiveCardConfig().chipStopped,
             ))
     }
     fun setBackground(value: BackgroundConfig) {

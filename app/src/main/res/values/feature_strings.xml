@@ -152,6 +152,7 @@
     <string name="live_chip_needs_permission">Нужно разрешение</string>
     <string name="live_chip_moving">Чип в движении</string>
     <string name="live_chip_stopped">Чип на стоянке</string>
+    <string name="live_chip_speed">%1$dкм/ч</string>
     <string name="live_chip_pwm">%1$d%%</string>
     <string name="live_chip_watts">%1$dВт</string>
     <string name="live_chip_kw">%1$sкВт</string>

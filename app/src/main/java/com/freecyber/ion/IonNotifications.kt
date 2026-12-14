@@ -97,6 +97,8 @@ object IonNotifications {
     fun live(
         context: Context, s: WheelState, trip: TripStats, reconnecting: Boolean, attempt: Int,
         config: LiveCardConfig = LiveCardConfig(),
+        /** Debounced motion from [LiveMotion]; null falls back to the raw speed of this sample. */
+        moving: Boolean? = null,
     ): android.app.Notification {
         val connected = s.verifiedV12 && s.phase == Phase.CONNECTED
         val t = s.telemetry.takeIf { connected }
@@ -164,7 +166,7 @@ object IonNotifications {
                     b.setProgress(max, scale, false)
                 }
             }
-            val chip = when (config.chipAt(speed)) {
+            val chip = when (if (moving != null) config.chipFor(moving) else config.chipAt(speed)) {
                 LiveChip.SPEED -> speed?.let { speedChip(context, it) }
                 LiveChip.BATTERY -> battery?.let { context.getString(R.string.live_chip_battery, it) }
                 LiveChip.PWM -> pwm?.let { context.getString(R.string.live_chip_pwm, it) }
@@ -216,7 +218,7 @@ object IonNotifications {
     }
 
     private fun speedChip(context: Context, speed: Double): String =
-        context.getString(R.string.widget_speed, speed.roundToInt().toString())
+        context.getString(R.string.live_chip_speed, speed.roundToInt())
 
     fun alert(context: Context, alert: Alert) {
         if (!canPost(context)) return

@@ -84,7 +84,7 @@ class LiveChipOptionsTest {
         rule.runOnIdle {
             assertEquals(LiveChip.AUTO, config.chip)
             assertEquals(LiveChip.PWM, config.chipMoving)
-            assertEquals(LiveChip.BATTERY, config.chipStopped)
+            assertEquals(LiveCardConfig().chipStopped, config.chipStopped)
         }
     }
 

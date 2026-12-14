@@ -152,6 +152,7 @@
     <string name="live_chip_needs_permission">Permission required</string>
     <string name="live_chip_moving">Chip when moving</string>
     <string name="live_chip_stopped">Chip at rest</string>
+    <string name="live_chip_speed">%1$dkm/h</string>
     <string name="live_chip_pwm">%1$d%%</string>
     <string name="live_chip_watts">%1$dW</string>
     <string name="live_chip_kw">%1$skW</string>

@@ -35,7 +35,7 @@ class NotificationTest {
         assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
         assertNull(n.contentView); assertNull(n.bigContentView)
         assertNull(n.extras.getString(Notification.EXTRA_TEMPLATE))
-        assertEquals("23 км/ч", NotificationCompat.getShortCriticalText(n))
+        assertEquals("23км/ч", NotificationCompat.getShortCriticalText(n))
         assertEquals(2, n.actions.size)
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
     }
@@ -214,8 +214,12 @@ class NotificationTest {
         assertEquals("Колесо подключено", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("поездка "+ui.trip.distanceKm.fmt(1)+" км", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals("55%", NotificationCompat.getShortCriticalText(n))
-        assertEquals("55%", NotificationCompat.getShortCriticalText(card(LiveChip.AUTO)))
-        assertEquals("0 км/ч", NotificationCompat.getShortCriticalText(card(LiveChip.SPEED)))
+        // AUTO hides the chip at rest by default; a chosen stopped metric is still honoured.
+        assertNull(NotificationCompat.getShortCriticalText(card(LiveChip.AUTO)))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(card(LiveChip.AUTO)))
+        assertEquals("55%", NotificationCompat.getShortCriticalText(IonNotifications.live(context, wheel, ui.trip, false, 0,
+            config.copy(chip = LiveChip.AUTO, chipStopped = LiveChip.BATTERY))))
+        assertEquals("0км/ч", NotificationCompat.getShortCriticalText(card(LiveChip.SPEED)))
     }
 
     @Test fun emptyItemsAndSelectedChipSurviveReload() {

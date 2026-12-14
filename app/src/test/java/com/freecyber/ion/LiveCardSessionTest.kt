@@ -19,7 +19,9 @@ import org.robolectric.annotation.Config
 class LiveCardSessionTest {
     private val context get() = ApplicationProvider.getApplicationContext<Application>()
     private val ui get() = Samples.live()
-    private fun build(session: LiveCardSession, config: LiveCardConfig = LiveCardConfig(), state: WheelState = ui.wheel) =
+    /** A chip at rest too, so promotion does not wait for the debounced start of a ride. */
+    private val base = LiveCardConfig(chipStopped = LiveChip.BATTERY)
+    private fun build(session: LiveCardSession, config: LiveCardConfig = base, state: WheelState = ui.wheel) =
         session.build(state, ui.trip, false, 0, config)
     private fun dismissal(card: Notification): Intent = shadowOf(card.deleteIntent).savedIntent
 
@@ -43,9 +45,9 @@ class LiveCardSessionTest {
     @Test fun retriesAndUnrelatedPreferencesDoNotReenableChip() {
         val session = LiveCardSession(context)
         session.dismiss(dismissal(build(session)))
-        val retry = session.build(ui.wheel.copy(phase = Phase.CONNECTING), ui.trip, true, 1, LiveCardConfig())
+        val retry = session.build(ui.wheel.copy(phase = Phase.CONNECTING), ui.trip, true, 1, base)
         assertFalse(NotificationCompat.isRequestPromotedOngoing(retry))
-        val config = LiveCardConfig(bar = LiveBar.PWM, firstAction = LiveAction.HIGH_BEAM)
+        val config = base.copy(bar = LiveBar.PWM, firstAction = LiveAction.HIGH_BEAM)
             .withItem(LiveCardItem.RANGE, false)
         assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, config)))
         assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, config)))
@@ -73,24 +75,47 @@ class LiveCardSessionTest {
     }
 
     @Config(sdk = [36])
-    @Test fun systemDemotionWithoutDeleteCallbackSurvivesTelemetryAndRetries() {
+    @Test fun systemDemotionHoldsForTheRideAndRetriesOnTheNextOne() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
-        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
-        // Observe an actual grant before interpreting a missing flag as demotion.
-        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        var clock = 0L
+        val session = LiveCardSession(context, { posted }) { clock }
+        fun at(speed: Double, config: LiveCardConfig = LiveCardConfig()): Notification {
+            clock += 1_000
+            return build(session, config, wheelAt(speed))
+        }
+        repeat(4) { posted = at(20.0).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING } }
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(posted!!))
+        // The flag can drop because the per-app Live Updates switch was turned off: not a swipe-away.
         posted!!.flags = posted!!.flags and Notification.FLAG_PROMOTED_ONGOING.inv()
-        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session)))
+        repeat(5) { posted = at(20.0); assertFalse(NotificationCompat.isRequestPromotedOngoing(posted!!)) }
         val retry = ui.wheel.copy(phase = Phase.CONNECTING)
-        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, state = retry)))
-        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session)))
-        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session, LiveCardConfig(chip = LiveChip.PWM))))
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, LiveCardConfig(), retry)))
+        repeat(10) { posted = at(0.0) }
+        repeat(3) { posted = at(20.0) }
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(posted!!))
+    }
+
+    @Config(sdk = [36])
+    @Test fun balancingJitterAtRestNeitherShowsNorFlapsTheAutoChip() {
+        var clock = 0L
+        val session = LiveCardSession(context, { null }) { clock }
+        fun at(speed: Double): Boolean {
+            clock += 1_000
+            return NotificationCompat.isRequestPromotedOngoing(build(session, LiveCardConfig(), wheelAt(speed)))
+        }
+        for (speed in listOf(0.0, 1.2, 2.8, 0.4, 3.5, 0.9, 2.0, 1.1, 4.0, 0.0)) assertFalse("jitter $speed", at(speed))
+        repeat(2) { assertFalse(at(12.0)) }
+        assertTrue(at(12.0))
+        // Short slow-downs keep the ride chip; only a sustained stop removes it.
+        for (speed in listOf(0.5, 0.0, 2.0, 0.3, 0.0, 0.0, 0.0, 0.0)) assertTrue("slow $speed", at(speed))
+        repeat(3) { assertTrue(at(0.0)) }
+        assertFalse(at(0.0))
     }
 
     @Config(sdk = [36])
     @Test fun pendingGrantAndOtherSessionsAreNotMistakenForDemotion() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
+        val session = LiveCardSession(context, { posted })
         posted = build(session)
         repeat(3) { assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session))) }
         posted!!.flags = posted!!.flags or Notification.FLAG_PROMOTED_ONGOING
@@ -105,7 +130,7 @@ class LiveCardSessionTest {
     @Config(sdk = [36])
     @Test fun reconnectAfterOurOwnNonPromotedCardDoesNotLookLikeSystemDemotion() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
+        val session = LiveCardSession(context, { posted })
         posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
         build(session)
         posted = build(session, state = ui.wheel.copy(phase = Phase.CONNECTING))
@@ -124,66 +149,67 @@ class LiveCardSessionTest {
         return "${uid / 100_000}|${context.packageName}|${IonNotifications.LIVE_ID}|null|$uid"
     }
 
+    private val restChip = LiveCardConfig(chipStopped = LiveChip.BATTERY)
+
     @Config(sdk = [36])
-    @Test fun colorOsCollapsePausesPostsAndNativeRevealResumesWithoutDismissingChip() {
+    @Test fun colorOsCapsuleHiddenAtRestBecomesALiveUpdatingPlainCardUntilTheNextRide() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
-        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        var clock = 0L
+        val session = LiveCardSession(context, { posted }) { clock }
+        fun at(speed: Double, battery: Double = 80.0): Notification {
+            clock += 1_000
+            val wheel = wheelAt(speed).let { it.copy(telemetry = it.telemetry!!.copy(battery = battery)) }
+            return build(session, restChip, wheel).also { card ->
+                if (NotificationCompat.isRequestPromotedOngoing(card)) card.flags = card.flags or Notification.FLAG_PROMOTED_ONGOING
+                posted = card
+            }
+        }
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(at(0.0)))
         Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
-        repeat(3) { assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig())) }
+        val plain = at(0.0, battery = 79.0)
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(plain))
+        assertTrue(plain.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains("79"))
         Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(false))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
-        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(session)))
+        repeat(5) { assertFalse(NotificationCompat.isRequestPromotedOngoing(at(0.0))) }
+        repeat(2) { at(15.0) }
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(at(15.0)))
     }
 
     @Config(sdk = [36])
-    @Test fun collapseNeverBlocksLinkStatusOrExplicitSettingsChanges() {
+    @Test fun hiddenCapsuleNeverDemotesARideOrLinkStatus() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
-        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        var clock = 0L
+        val session = LiveCardSession(context, { posted }) { clock }
+        repeat(3) {
+            clock += 1_000
+            posted = build(session, restChip, wheelAt(20.0)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+        }
         Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
-        assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(phase = Phase.OFFLINE), LiveCardConfig()))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(phase = Phase.CONNECTING), LiveCardConfig()))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0).copy(telemetry = null), LiveCardConfig()))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig(chip = LiveChip.PWM)))
-        assertFalse(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig(bar = LiveBar.OFF)))
+        // Riding takes priority over a hidden capsule; a brief slow-down is still part of the ride.
+        for (speed in listOf(20.0, 0.5, 0.0, 18.0)) {
+            clock += 1_000
+            posted = build(session, restChip, wheelAt(speed)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+            assertTrue("speed $speed", NotificationCompat.isRequestPromotedOngoing(posted!!))
+        }
+        assertFalse(NotificationCompat.isRequestPromotedOngoing(build(session, restChip, wheelAt(0.0).copy(phase = Phase.OFFLINE))))
     }
 
     @Config(sdk = [36])
-    @Test fun invalidForeignOrOldCapsuleStateDoesNotFreezeNotifications() {
+    @Test fun invalidForeignOrOldCapsuleStateKeepsTheRestChip() {
         var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
-        posted = build(session)
+        val session = LiveCardSession(context, { posted })
+        posted = build(session, restChip, wheelAt(0.0)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
         for (raw in listOf(null, "", "bad-json", "{}", capsule(false),
             capsule(true, "0|other.app|1|null|12345"),
             capsule(true).replace("\"curState\":1", "\"curState\":32"))) {
             Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", raw)
-            assertFalse(raw, session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+            posted = build(session, restChip, wheelAt(0.0)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
+            assertTrue(raw, NotificationCompat.isRequestPromotedOngoing(posted!!))
         }
+        // A hidden key persisted by the OEM for an earlier card is ignored until this session's card is promoted.
         Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
-        val newSession = LiveCardSession(context) { posted }
-        assertFalse(newSession.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
-        build(newSession)
-        assertFalse(newSession.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
-    }
-
-    @Config(sdk = [36])
-    @Test fun hiddenChipDefersOnlyStationaryTelemetryAndMovementKeepsPromotion() {
-        var posted: Notification? = null
-        val session = LiveCardSession(context) { posted }
-        posted = build(session).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
-        Settings.Global.putString(context.contentResolver, "statusbar_input_transfer", capsule(true))
-        for (speed in listOf(0.0, 0.99, -0.99)) {
-            assertTrue("Stationary: $speed", session.shouldDeferUpdate(wheelAt(speed), LiveCardConfig()))
-        }
-        for (speed in listOf(1.0, -1.0, 20.0, -20.0, Double.NaN, Double.POSITIVE_INFINITY)) {
-            assertFalse("Moving or invalid: $speed", session.shouldDeferUpdate(wheelAt(speed), LiveCardConfig()))
-        }
-        posted = build(session, state = wheelAt(10.0)).apply { flags = flags or Notification.FLAG_PROMOTED_ONGOING }
-        assertTrue(NotificationCompat.isRequestPromotedOngoing(posted))
-        // After another user collapse at rest, pausing remains available in the same session.
-        assertTrue(session.shouldDeferUpdate(wheelAt(0.0), LiveCardConfig()))
+        val newSession = LiveCardSession(context, { posted })
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(build(newSession, restChip, wheelAt(0.0))))
     }
 
     @Test fun lateDismissalDoesNotPromoteOrReviveAnEndedService() {
